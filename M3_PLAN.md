@@ -29,14 +29,18 @@ Clients haul wood via RPC → server adds to the shared pool → broadcasts to a
 clients. The co-op goal is genuinely shared across the network.
 - Check: two clients haul, server pool sums both, all clients see the total.
 
-### M3.4 — Session management
-Lobby / host-join ergonomics: 1–6 players, reconnect after a drop, session
-persists. (Biggest increment; may land as design + partial implementation.)
+### M3.4 — Session management  (no-softlock core: DONE)
+The core guarantee — a dropped player is removed cleanly, the session and the
+shared goal survive, and the server stays alive — is implemented
+(`mp_server.gd` peer-disconnect handling) and verified by
+`tests/mp_disconnect_test.sh`. Full lobby / host-join ergonomics / reconnect UI
+remain as future work.
 
-## Definition of done (M3) — M3.1–M3.3 ACHIEVED
+## Definition of done (M3) — M3.1–M3.4 (core) ACHIEVED
 M3.1–M3.3 pass their headless checks with no regressions in the M1/M2 suite:
 a server and a client connect over **real ENet**, the client joins the
 authoritative `coop_session`, hauls wood into the shared pool via RPC, and the
-server broadcasts the total back (`tests/mp_join_test.sh` +
-`tests/mp_econ_test.sh`, two-process, PASS). M3.4 (session management) and M4
-(content & polish) follow.
+server broadcasts the total back. M3.4's no-softlock core (a drop is handled
+cleanly, the goal survives, the server stays up) is verified too. All three
+two-process tests pass. Full lobby/reconnect ergonomics and M4 (content &
+polish) follow.

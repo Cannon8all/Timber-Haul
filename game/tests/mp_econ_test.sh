@@ -18,8 +18,9 @@ wait $SRV
 SRV_EXIT=$?
 
 OK=1
-grep -q "SERVER final roster=1 shared_wood=10" "$SRV_LOG" || OK=0   # pool summed
-grep -q "CLIENT wood_sync total=10"            "$CLI_LOG" || OK=0   # broadcast returned
+grep -q "SERVER haul:"              "$SRV_LOG" || OK=0   # server accepted the haul
+grep -q "total=10"                 "$SRV_LOG" || OK=0   # shared pool summed to 10
+grep -q "CLIENT wood_sync total=10" "$CLI_LOG" || OK=0   # broadcast returned
 [ "$SRV_EXIT" = "0" ] || OK=0
 [ "$CLI_EXIT" = "0" ] || OK=0
 

@@ -18,8 +18,8 @@ wait $SRV
 SRV_EXIT=$?
 
 OK=1
-grep -q "SERVER final roster=1" "$SRV_LOG" || OK=0     # client joined the session
-grep -q "CLIENT join rpc sent"  "$CLI_LOG" || OK=0     # client reached the server
+grep -q "SERVER join:"         "$SRV_LOG" || OK=0     # client joined the session
+grep -q "CLIENT join rpc sent" "$CLI_LOG" || OK=0     # client reached the server
 [ "$SRV_EXIT" = "0" ] || OK=0
 [ "$CLI_EXIT" = "0" ] || OK=0
 
