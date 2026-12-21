@@ -58,6 +58,7 @@ func _ready() -> void:
     _quantize_all()
     _build_chunks()
     _rebuild_all()
+    _build_skirt()
 
 
 func _generate_hills() -> void:
@@ -112,6 +113,11 @@ func _build_chunks() -> void:
             var mat := StandardMaterial3D.new()
             mat.albedo_color = DRY_COLOR
             mat.roughness = 1.0
+            # Double-sided: a winding-order slip would otherwise make patches of
+            # the ground invisible (the classic "see-through terrain" bug).
+            mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+            # per-vertex ground tinting (see _terrain_tint) multiplies the albedo
+            mat.vertex_color_use_as_albedo = true
             mi.material_override = mat
             add_child(mi)
             _chunk_meshes.append(mi)
@@ -268,11 +274,13 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     var z0 := cz * chunk_size
     var n := chunk_size + 1
 
-    # --- vertices + normals (global heights, so seams match) ---
+    # --- vertices + normals + tint (global heights, so seams match) ---
     var verts := PackedVector3Array()
     verts.resize(n * n)
     var norms := PackedVector3Array()
     norms.resize(n * n)
+    var cols := PackedColorArray()
+    cols.resize(n * n)
     for vz in n:
         for vx in n:
             var gx := x0 + vx
@@ -282,11 +290,13 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var hx := _vertex_height(mini(gx + 1, grid_size), gz) - _vertex_height(maxi(gx - 1, 0), gz)
             var hz := _vertex_height(gx, mini(gz + 1, grid_size)) - _vertex_height(gx, maxi(gz - 1, 0))
             norms[vz * n + vx] = Vector3(-hx / (2.0 * cell_size), 1.0, -hz / (2.0 * cell_size)).normalized()
+            cols[vz * n + vx] = _terrain_tint(float(gx) * cell_size, float(gz) * cell_size, h)
 
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = verts
     arrays[Mesh.ARRAY_NORMAL] = norms
+    arrays[Mesh.ARRAY_COLOR] = cols
     arrays[Mesh.ARRAY_INDEX] = _chunk_indices[idx]
     var am := ArrayMesh.new()
     am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -342,3 +352,85 @@ func _vertex_height(x: int, z: int) -> float:
     var h := (_cell_height(x0, z0) + _cell_height(x1, z0)
             + _cell_height(x0, z1) + _cell_height(x1, z1))
     return h * 0.25
+
+
+## A dark "earth" apron around the island. The heightfield is an open surface
+## with no underside, so without this the player can see straight under the
+## map from the edges. Static — deformation never reaches the border.
+func _build_skirt() -> void:
+    var n := grid_size + 1
+    var w := float(grid_size) * cell_size
+    var bottom := min_height - 8.0
+    var verts := PackedVector3Array()
+    var norms := PackedVector3Array()
+    var idx := PackedInt32Array()
+    # four rim strips: top verts ride the terrain edge, bottom verts at `bottom`
+    for s in 4:
+        var out_n := Vector3.ZERO
+        match s:
+            0: out_n = Vector3(0, 0, -1)    # north rim (z = 0)
+            1: out_n = Vector3(0, 0, 1)     # south rim (z = grid_size)
+            2: out_n = Vector3(-1, 0, 0)    # west rim (x = 0)
+            3: out_n = Vector3(1, 0, 0)     # east rim (x = grid_size)
+        var base := verts.size()
+        for i in n:
+            var px := 0.0
+            var pz := 0.0
+            var gx := 0
+            var gz := 0
+            match s:
+                0: px = float(i) * cell_size; pz = 0.0; gx = i; gz = 0
+                1: px = float(i) * cell_size; pz = w; gx = i; gz = grid_size
+                2: px = 0.0; pz = float(i) * cell_size; gx = 0; gz = i
+                3: px = w; pz = float(i) * cell_size; gx = grid_size; gz = i
+            verts.append(Vector3(px, _vertex_height(gx, gz), pz))
+            norms.append(out_n)
+            verts.append(Vector3(px, bottom, pz))
+            norms.append(out_n)
+        for i in grid_size:
+            var ta := base + i * 2
+            idx.append_array(PackedInt32Array([ta, ta + 1, ta + 2, ta + 1, ta + 3, ta + 2]))
+    # bottom cap so the island reads solid from below too
+    var cap := verts.size()
+    var down := Vector3(0, -1, 0)
+    verts.append_array([
+        Vector3(0, bottom, 0), Vector3(w, bottom, 0),
+        Vector3(0, bottom, w), Vector3(w, bottom, w),
+    ])
+    for _i in 4:
+        norms.append(down)
+    idx.append_array(PackedInt32Array([cap, cap + 2, cap + 1, cap + 1, cap + 2, cap + 3]))
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = verts
+    arrays[Mesh.ARRAY_NORMAL] = norms
+    arrays[Mesh.ARRAY_INDEX] = idx
+    var am := ArrayMesh.new()
+    am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = Color(0.19, 0.14, 0.10)
+    mat.roughness = 1.0
+    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var mi := MeshInstance3D.new()
+    mi.mesh = am
+    mi.material_override = mat
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(mi)
+
+
+## Deterministic ground tint (no texture assets needed): green grass on low
+## ground, drier earth up high, with smooth large-scale patchiness and fine
+## grain so it never reads as one flat colour. Multiplied into the chunk
+## albedo — set_wetness still darkens everything toward mud.
+func _terrain_tint(x: float, z: float, h: float) -> Color:
+    var n1 := sin(x * 0.55 + sin(z * 0.31) * 2.0)
+    var n2 := sin(z * 0.71 + sin(x * 0.23) * 1.7)
+    var n3 := sin(x * 1.9 + 0.7) * sin(z * 2.3 + 1.3)     # mid-scale mottling
+    var patch := (n1 + n2) * 0.3 + n3 * 0.2 + 0.5         # 0..1 patches
+    var dry_amt := clampf((h - 1.2) / 3.5, 0.0, 1.0) * 0.6 + patch * 0.25
+    # channel values above 1 are fine: they scale the chunk albedo
+    var grass := Color(0.62, 1.50, 0.48)
+    var earth := Color(1.25, 1.10, 0.88)
+    var c := grass.lerp(earth, clampf(dry_amt, 0.0, 1.0))
+    var grain := (sin(x * 6.7 + z * 3.1) * 0.06 + n3 * 0.05)  # fine grain
+    return Color(c.r + grain, c.g + grain, c.b + grain, 1.0)

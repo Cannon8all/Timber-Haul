@@ -17,14 +17,21 @@ var log_slots: Array[Node3D] = []  ## attachment points on the bed
 
 
 func _ready() -> void:
-    # bed (placeholder visual)
+    # bed (weathered timber)
     var mesh := MeshInstance3D.new()
     var mbox := BoxMesh.new()
     mbox.size = Vector3(1.5, 0.4, 2.6)
     mesh.mesh = mbox
     mesh.position = Vector3(0, 0.6, 0)
+    var bed_mat := StandardMaterial3D.new()
+    bed_mat.albedo_color = Color(0.38, 0.27, 0.17)
+    bed_mat.roughness = 1.0
+    mesh.material_override = bed_mat
     add_child(mesh)
     # decorative wheels (the trailer is towed, not powered — no physics wheels)
+    var wheel_mat := StandardMaterial3D.new()
+    wheel_mat.albedo_color = Color(0.13, 0.12, 0.12)
+    wheel_mat.roughness = 1.0
     for i in 4:
         var wm := MeshInstance3D.new()
         var cyl := CylinderMesh.new()
@@ -32,6 +39,7 @@ func _ready() -> void:
         cyl.bottom_radius = 0.3
         cyl.height = 0.22
         wm.mesh = cyl
+        wm.material_override = wheel_mat
         wm.rotation_degrees = Vector3(0, 0, 90)  # axle along X
         var wx := -0.75 if i % 2 == 0 else 0.75
         var wz := -0.9 if i < 2 else 0.9

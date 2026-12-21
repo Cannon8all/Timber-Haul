@@ -19,12 +19,16 @@ func _ready() -> void:
     col.shape = cyl
     col.rotation_degrees = Vector3(90, 0, 0)  # lying on its side
     add_child(col)
-    var mesh := MeshInstance3D.new()  # placeholder visual (brown cylinder)
+    var mesh := MeshInstance3D.new()  # log visual — bark brown (was default white)
     var cm := CylinderMesh.new()
     cm.height = 2.2
     cm.bottom_radius = 0.22
     cm.top_radius = 0.22
     mesh.mesh = cm
     mesh.rotation_degrees = Vector3(90, 0, 0)
+    var log_mat := StandardMaterial3D.new()
+    log_mat.albedo_color = Color(0.38, 0.26, 0.15)
+    log_mat.roughness = 1.0
+    mesh.material_override = log_mat
     add_child(mesh)
     add_to_group("logs")

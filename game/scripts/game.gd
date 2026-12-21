@@ -262,12 +262,26 @@ func _build_mill() -> void:
     col.shape = box
     mill_zone.add_child(col)
     add_child(mill_zone)
-    var mill := MeshInstance3D.new()  # placeholder building beside the zone
+    var mill := MeshInstance3D.new()  # sawmill shed beside the zone
     var mbox := BoxMesh.new()
     mbox.size = Vector3(4, 3, 4)
     mill.mesh = mbox
     mill.position = Vector3(mill_pos.x, h + 1.5, mill_pos.y + 5.0)
+    var mill_mat := StandardMaterial3D.new()
+    mill_mat.albedo_color = Color(0.45, 0.32, 0.20)   # sawn timber walls
+    mill_mat.roughness = 1.0
+    mill.material_override = mill_mat
     add_child(mill)
+    var mill_roof := MeshInstance3D.new()
+    var prism := PrismMesh.new()
+    prism.size = Vector3(4.5, 1.2, 4.5)
+    mill_roof.mesh = prism
+    mill_roof.position = Vector3(mill_pos.x, h + 3.0 + 0.6, mill_pos.y + 5.0)
+    var roof_mat := StandardMaterial3D.new()
+    roof_mat.albedo_color = Color(0.32, 0.24, 0.17)
+    roof_mat.roughness = 1.0
+    mill_roof.material_override = roof_mat
+    add_child(mill_roof)
 
 
 func _deliver_carried() -> void:
@@ -324,8 +338,8 @@ func _build_hud() -> void:
 func _style_hud_text(label: Label) -> void:
     label.add_theme_color_override("font_color", Color(1, 1, 1, 0.96))
     label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-    label.add_theme_constant_override("outline_size", 6)
-    label.add_theme_font_size_override("font_size", 15)
+    label.add_theme_constant_override("outline_size", 3)
+    label.add_theme_font_size_override("font_size", 16)
 
 
 func _update_hud() -> void:
@@ -681,16 +695,17 @@ func _build_environment() -> void:
     env.background_mode = Environment.BG_SKY
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_energy = 1.1
-    env.fog_enabled = true
-    env.fog_light_color = Color(0.74, 0.81, 0.90)
-    env.fog_density = 0.006
+    # no fog: the map is only 32 m across and fog just washed it all to haze
+    env.fog_enabled = false
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     we.environment = env
     add_child(we)
     var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
+    # sun from behind the default view (south-east, slightly high): lights the
+    # ground the player looks across, casts readable tree shadows
+    sun.rotation_degrees = Vector3(-50.0, 15.0, 0.0)
     sun.shadow_enabled = true
-    sun.light_energy = 1.15
+    sun.light_energy = 1.35
     add_child(sun)
 
 

@@ -50,6 +50,9 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
 
     var seg_mass := trunk_mass / float(segment_count)
     var prev: RigidBody3D = null
+    var trunk_mat := StandardMaterial3D.new()
+    trunk_mat.albedo_color = Color(0.33, 0.22, 0.13)
+    trunk_mat.roughness = 1.0
     for i in segment_count:
         var body := RigidBody3D.new()
         body.collision_layer = 2   # trees don't collide with each other
@@ -64,6 +67,17 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
         col.shape = cyl
         body.add_child(col)
 
+        # visible trunk segment matching the collision cylinder (the tree used
+        # to be invisible — collision only)
+        var tm := MeshInstance3D.new()
+        var tmc := CylinderMesh.new()
+        tmc.top_radius = cyl.radius * 0.92
+        tmc.bottom_radius = cyl.radius
+        tmc.height = segment_height
+        tm.mesh = tmc
+        tm.material_override = trunk_mat
+        body.add_child(tm)
+
         body.position = Vector3(0, segment_height * (float(i) + 0.5), 0)
         body.set_meta("tree", self)  # raycast hits map back to this tree
         add_child(body)
@@ -75,6 +89,22 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
         var j := _make_hinge(prev if prev != null else anchor, body, is_stump)
         joints.append(j)
         prev = body
+
+    # canopy on the crown segment: makes the tree read as a tree, and rides
+    # the top segment down when it falls
+    var crown: RigidBody3D = bodies[bodies.size() - 1]
+    var canopy := MeshInstance3D.new()
+    var cone := CylinderMesh.new()
+    cone.top_radius = 0.04
+    cone.bottom_radius = base_radius * 4.2
+    cone.height = segment_height * 2.6
+    canopy.mesh = cone
+    var canopy_mat := StandardMaterial3D.new()
+    canopy_mat.albedo_color = Color(0.15, 0.36, 0.15)
+    canopy_mat.roughness = 1.0
+    canopy.material_override = canopy_mat
+    canopy.position = Vector3(0, segment_height * 0.9, 0)
+    crown.add_child(canopy)
 
     # Standing trees are FROZEN (not simulated) until cut. Long locked
     # rigid-body chains creep under iterative solvers; freezing standing

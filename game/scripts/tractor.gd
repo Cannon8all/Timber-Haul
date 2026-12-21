@@ -38,11 +38,15 @@ func _ready() -> void:
     chassis.shape = box
     chassis.position = Vector3(0, 0.55, 0)
     add_child(chassis)
-    var mesh := MeshInstance3D.new()  # placeholder visual
+    var mesh := MeshInstance3D.new()  # body visual — weathered farm red
     var mbox := BoxMesh.new()
     mbox.size = Vector3(1.6, 0.7, 2.6)
     mesh.mesh = mbox
     mesh.position = Vector3(0, 0.55, 0)
+    var body_mat := StandardMaterial3D.new()
+    body_mat.albedo_color = Color(0.52, 0.14, 0.11)
+    body_mat.roughness = 0.9
+    mesh.material_override = body_mat
     add_child(mesh)
     for i in 4:
         var w := VehicleWheel3D.new()
