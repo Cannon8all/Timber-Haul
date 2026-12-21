@@ -33,7 +33,10 @@ clients. The co-op goal is genuinely shared across the network.
 Lobby / host-join ergonomics: 1–6 players, reconnect after a drop, session
 persists. (Biggest increment; may land as design + partial implementation.)
 
-## Definition of done (M3)
-M3.1–M3.3 pass their headless checks with no regressions in the M1/M2 suite; a
-server and clients connect over real ENet and share a wood pool. M4 (content &
-polish) follows.
+## Definition of done (M3) — M3.1–M3.3 ACHIEVED
+M3.1–M3.3 pass their headless checks with no regressions in the M1/M2 suite:
+a server and a client connect over **real ENet**, the client joins the
+authoritative `coop_session`, hauls wood into the shared pool via RPC, and the
+server broadcasts the total back (`tests/mp_join_test.sh` +
+`tests/mp_econ_test.sh`, two-process, PASS). M3.4 (session management) and M4
+(content & polish) follow.

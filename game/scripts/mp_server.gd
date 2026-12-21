@@ -7,6 +7,7 @@ const PORT := 7778
 
 var session: Node
 var peer := ENetMultiplayerPeer.new()
+var peer_to_coop := {}      # network peer id -> coop_session player id
 var t := 0.0
 
 
@@ -33,16 +34,38 @@ func _on_peer_disconnected(id: int) -> void:
 ## Any peer may ask to join; the server is authoritative for the roster.
 @rpc("any_peer")
 func request_join(player_name: String) -> void:
-    print("[mp] SERVER request_join ENTER name=", player_name)
     var sender := multiplayer.get_remote_sender_id()
     var pid := int(session.join(player_name))
+    peer_to_coop[sender] = pid
     print("[mp] SERVER join: sender=", sender, " name=", player_name, \
         " assigned=", pid, " roster=", int(session.player_count()))
+
+
+## A joined peer hauls wood into the shared co-op pool; the server is
+## authoritative, then broadcasts the new total to every client.
+@rpc("any_peer")
+func request_haul(amount: int) -> void:
+    var sender := multiplayer.get_remote_sender_id()
+    if not peer_to_coop.has(sender):
+        print("[mp] SERVER haul rejected (peer not joined): sender=", sender)
+        return
+    var coop_id := int(peer_to_coop[sender])
+    session.haul_wood(coop_id, amount)
+    var total := int(session.shared_wood)
+    print("[mp] SERVER haul: sender=", sender, " amount=", amount, " total=", total)
+    wood_sync.rpc(total)
+
+
+## Broadcast anchor for the shared total. The server calls wood_sync.rpc() to
+## push it to clients; this body never runs on the server itself.
+@rpc("any_peer")
+func wood_sync(_total: int) -> void:
+    pass
 
 
 func _physics_process(delta: float) -> void:
     t += delta
     if t > 7.0:
-        var roster := int(session.player_count())
-        print("[mp] SERVER final roster=", roster, " shared_wood=", int(session.shared_wood))
-        get_tree().quit(0 if roster >= 1 else 1)
+        print("[mp] SERVER final roster=", int(session.player_count()), \
+            " shared_wood=", int(session.shared_wood))
+        get_tree().quit(0 if int(session.player_count()) >= 1 else 1)
