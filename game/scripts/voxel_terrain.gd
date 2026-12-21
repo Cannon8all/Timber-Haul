@@ -177,6 +177,14 @@ func world_size() -> float:
     return float(grid_size) * cell_size
 
 
+## M1.4 save/load: adopt restored height arrays and rebuild every chunk.
+## (Public so game.gd can restore without reaching into private rebuilds.)
+func restore_saved_heights(h: PackedFloat32Array, raw: PackedFloat32Array) -> void:
+    heights = h
+    raw_heights = raw
+    _rebuild_all()
+
+
 func _mark_dirty_around(cx: int, cz: int, r_cells: int) -> void:
     var x0 := clampi((cx - r_cells) / chunk_size, 0, chunks_x - 1)
     var x1 := clampi((cx + r_cells) / chunk_size, 0, chunks_x - 1)

@@ -56,11 +56,29 @@ Drivable tractor (port M0 vehicle), trailer attach, load logs, haul to mill.
     first spot (16,28) sat on the M1.1 walk line and broke it) and the
     trailer at the tractor's own height.
 
-### M1.4 — Farm shack + save/load
+### M1.4 — Farm shack + save/load  ✅ VERIFIED (headless PASS)
 Shack = home base/spawn. Full-state save/load: terrain deformation, tree
 states (standing/felled/processed), money, player/vehicle positions.
 - Check (headless): save → mutate (cut tree, spend money) → load → state
   matches save exactly (terrain heights hash, money, tree states).
+- Result: `save_test.tscn` PASS — save (96 KB) → mutate (fell tree 0, money
+  $0→$777, moved player + logs) → load → terrain hash identical
+  (116486485), money back to $0, tree 0 restored standing, player + both
+  world logs back in place. M1.1–M1.3 still PASS (no regressions).
+- Notes:
+  - Full state in one JSON file (`user://save.json`, F5 save / F9 load):
+    terrain `heights` + `raw_heights`, per-tree cut/fell + origin + fall_dir,
+    money, player/tractor/trailer transforms, and every log tagged
+    world / carried / trailer.
+  - Terrain round-trips **bit-exact** by serialising with
+    `JSON.stringify(..., full_precision=true)` — the height hash matches
+    exactly, so deformation (ruts) survives a load.
+  - Load tears down + rebuilds the dynamic parts: trees are freed and
+    re-`build()`n (felled ones re-`cut_fell`), logs are freed and re-spawned
+    into the right holder; terrain is restored via
+    `VoxelTerrain.restore_saved_heights()` + full chunk rebuild.
+  - Farm shack: placeholder wooden cabin + prism roof with solid collision,
+    placed south of spawn as the home landmark.
 
 ### M1.5 — Side missions ×3
 (a) Winch a stranded car off the downlope (rope/winch force, no death —

@@ -39,6 +39,7 @@ func _ready() -> void:
     _spawn_camera()
     _spawn_tractor_and_trailer()
     _build_mill()
+    _build_shack()
     _build_hud()
     for t in trees:
         t.felled.connect(_on_tree_felled)
@@ -284,3 +285,269 @@ func _spawn_camera() -> void:
     camera = Camera3D.new()
     camera.position = Vector3(0, 1.6, 0)  # eye height, looks -Z (player facing)
     player.add_child(camera)
+
+
+## M1.4 farm shack: the home base / spawn landmark, just behind the player
+## start (they face north toward the trees; the shack is "home" to the south).
+## Placeholder cabin — wooden box + prism roof — with solid collision.
+func _build_shack() -> void:
+    var sx := 16.0
+    var sz := 32.0
+    var h := terrain.height_at(sx, sz)
+    var wood := StandardMaterial3D.new()
+    wood.albedo_color = Color(0.45, 0.33, 0.21)
+    wood.roughness = 1.0
+    var body := MeshInstance3D.new()
+    var bmesh := BoxMesh.new()
+    bmesh.size = Vector3(3.0, 2.2, 3.0)
+    body.mesh = bmesh
+    body.material_override = wood
+    body.position = Vector3(sx, h + 1.1, sz)
+    add_child(body)
+    var roof := MeshInstance3D.new()
+    var rmesh := PrismMesh.new()
+    rmesh.size = Vector3(3.4, 1.1, 3.4)
+    roof.mesh = rmesh
+    var roof_mat := StandardMaterial3D.new()
+    roof_mat.albedo_color = Color(0.30, 0.22, 0.16)
+    roof_mat.roughness = 1.0
+    roof.material_override = roof_mat
+    roof.position = Vector3(sx, h + 2.2 + 0.55, sz)
+    add_child(roof)
+    var col_body := StaticBody3D.new()
+    col_body.collision_layer = 1
+    col_body.collision_mask = 1
+    var cs := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(3.0, 2.2, 3.0)
+    cs.shape = box
+    col_body.add_child(cs)
+    col_body.position = Vector3(sx, h + 1.1, sz)
+    add_child(col_body)
+
+
+# =====================================================================
+# M1.4 — Save / load: the entire game state to a JSON file.
+# =====================================================================
+
+const SAVE_PATH := "user://save.json"
+const SAVE_VERSION := 1
+
+
+func _v3_arr(v: Vector3) -> Array:
+    return [v.x, v.y, v.z]
+
+
+## Gather the whole game state into a JSON-serialisable dictionary.
+func collect_state() -> Dictionary:
+    var heights_arr := []
+    heights_arr.resize(terrain.heights.size())
+    for i in terrain.heights.size():
+        heights_arr[i] = terrain.heights[i]
+    var raw_arr := []
+    raw_arr.resize(terrain.raw_heights.size())
+    for i in terrain.raw_heights.size():
+        raw_arr[i] = terrain.raw_heights[i]
+
+    var trees_arr: Array = []
+    for t in trees:
+        trees_arr.append({
+            "segs": t.segment_count,
+            "mass": t.trunk_mass,
+            "origin": _v3_arr(t.global_position),
+            "fall_dir": _v3_arr(t._fall_dir),
+            "cut": t.cut,
+            "fell": t.fell,
+        })
+
+    var logs_arr: Array = []
+    for n in get_tree().get_nodes_in_group("logs"):
+        var log := n as LogProp
+        if log == null or not is_instance_valid(log):
+            continue
+        var where := "world"
+        if log.carrier != null:
+            where = "carried"
+        elif trailer != null and log.get_parent() == trailer:
+            where = "trailer"
+        logs_arr.append({
+            "pos": _v3_arr(log.global_position),
+            "value": log.value,
+            "where": where,
+        })
+
+    var player_d := {}
+    if player != null:
+        player_d = {"pos": _v3_arr(player.global_position), "yaw": player.rotation.y}
+    var tractor_d := {}
+    if tractor != null:
+        tractor_d = {
+            "pos": _v3_arr(tractor.global_position),
+            "euler": [tractor.rotation.x, tractor.rotation.y, tractor.rotation.z],
+        }
+    var trailer_d := {}
+    if trailer != null:
+        trailer_d = {"pos": _v3_arr(trailer.global_position), "yaw": trailer.rotation.y}
+
+    return {
+        "version": SAVE_VERSION,
+        "money": money,
+        "terrain_heights": heights_arr,
+        "terrain_raw": raw_arr,
+        "trees": trees_arr,
+        "player": player_d,
+        "tractor": tractor_d,
+        "trailer": trailer_d,
+        "logs": logs_arr,
+    }
+
+
+## Write the full state to `path` (JSON, full float precision). True on success.
+func save_game(path: String = SAVE_PATH) -> bool:
+    var txt := JSON.stringify(collect_state(), "", false, true)
+    var f := FileAccess.open(path, FileAccess.WRITE)
+    if f == null:
+        push_error("[save] cannot write %s (err %d)" % [path, FileAccess.get_open_error()])
+        return false
+    f.store_string(txt)
+    f.close()
+    print("[save] wrote %d bytes -> %s" % [txt.length(), path])
+    return true
+
+
+## Restore the full state from `path`. True on success.
+func load_game(path: String = SAVE_PATH) -> bool:
+    var f := FileAccess.open(path, FileAccess.READ)
+    if f == null:
+        push_error("[load] cannot read %s (err %d)" % [path, FileAccess.get_open_error()])
+        return false
+    var txt := f.get_as_text()
+    f.close()
+    var data: Variant = JSON.parse_string(txt)
+    if data == null or not (data is Dictionary):
+        push_error("[load] %s is not a valid save" % path)
+        return false
+    var d: Dictionary = data
+    _restore_terrain(d)
+    money = int(d.get("money", 0))
+    money_changed.emit(money)
+    _restore_trees(d)
+    _restore_player(d)
+    _restore_vehicles(d)
+    _restore_logs(d)
+    _update_hud()
+    print("[load] restored state <- %s" % path)
+    return true
+
+
+func _restore_terrain(d: Dictionary) -> void:
+    var ha: Array = d.get("terrain_heights", [])
+    var ra: Array = d.get("terrain_raw", [])
+    if ha.size() != terrain.heights.size() or ra.size() != terrain.raw_heights.size():
+        push_warning("[load] terrain size mismatch — keeping current terrain")
+        return
+    var h := PackedFloat32Array()
+    h.resize(ha.size())
+    for i in ha.size():
+        h[i] = float(ha[i])
+    var raw := PackedFloat32Array()
+    raw.resize(ra.size())
+    for i in ra.size():
+        raw[i] = float(ra[i])
+    terrain.restore_saved_heights(h, raw)
+
+
+func _restore_trees(d: Dictionary) -> void:
+    for t in trees:
+        if is_instance_valid(t):
+            t.queue_free()
+    trees.clear()
+    var saved: Array = d.get("trees", [])
+    for i in saved.size():
+        var sd: Dictionary = saved[i]
+        var t := FellingTree.new()
+        t.segment_count = int(sd.get("segs", TREE_SEGS[i % TREE_SEGS.size()]))
+        t.trunk_mass = float(sd.get("mass", TREE_MASS[i % TREE_MASS.size()]))
+        add_child(t)  # in-tree BEFORE build() so joint paths resolve
+        var o: Array = sd.get("origin", [0, 0, 0])
+        t.build(Vector3(float(o[0]), float(o[1]), float(o[2])))
+        t.felled.connect(_on_tree_felled)
+        trees.append(t)
+        if bool(sd.get("cut", false)):
+            var fd: Array = sd.get("fall_dir", [1, 0, 0])
+            t.cut_fell(Vector3(float(fd[0]), 0.0, float(fd[2])))
+
+
+func _restore_player(d: Dictionary) -> void:
+    if player == null:
+        return
+    var pd: Dictionary = d.get("player", {})
+    if pd.is_empty():
+        return
+    var p: Array = pd.get("pos", [0, 0, 0])
+    player.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+    var yaw := float(pd.get("yaw", 0.0))
+    player.rotation.y = yaw
+    player.look_yaw = yaw
+
+
+func _restore_vehicles(d: Dictionary) -> void:
+    if tractor != null:
+        var td: Dictionary = d.get("tractor", {})
+        if not td.is_empty():
+            var p: Array = td.get("pos", [0, 0, 0])
+            tractor.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+            var e: Array = td.get("euler", [0, 0, 0])
+            tractor.rotation = Vector3(float(e[0]), float(e[1]), float(e[2]))
+    if trailer != null:
+        var td: Dictionary = d.get("trailer", {})
+        if not td.is_empty():
+            var p: Array = td.get("pos", [0, 0, 0])
+            trailer.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+            trailer.rotation.y = float(td.get("yaw", 0.0))
+
+
+func _restore_logs(d: Dictionary) -> void:
+    for n in get_tree().get_nodes_in_group("logs"):
+        var log := n as LogProp
+        if is_instance_valid(log):
+            log.queue_free()
+    if player != null:
+        player.carried_logs.clear()
+    if trailer != null:
+        trailer.loaded_logs.clear()
+    logs.clear()
+    var saved: Array = d.get("logs", [])
+    for sd in saved:
+        var sdd: Dictionary = sd
+        var log := LogProp.new()
+        log.value = int(sdd.get("value", LOG_VALUE))
+        var p: Array = sdd.get("pos", [0, 0, 0])
+        var pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
+        var where := str(sdd.get("where", "world"))
+        if where == "carried" and player != null:
+            player.carry_point.add_child(log)
+            log.global_position = player.carry_point.global_position
+            log.freeze = true
+            log.carrier = player
+            player.carried_logs.append(log)
+        elif where == "trailer" and trailer != null:
+            trailer.add_child(log)
+            log.freeze = true
+            log.carrier = null
+            trailer.loaded_logs.append(log)
+        else:
+            add_child(log)
+            log.global_position = pos
+            log.freeze = false
+            log.carrier = null
+        logs.append(log)
+
+
+## Save/load hotkeys (F5 / F9). The game owns persistent state, so these
+## live here rather than on the player.
+func _unhandled_input(event: InputEvent) -> void:
+    if event.is_action_pressed("save_game"):
+        save_game()
+    elif event.is_action_pressed("load_game"):
+        load_game()
