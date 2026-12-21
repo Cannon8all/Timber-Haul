@@ -80,12 +80,35 @@ states (standing/felled/processed), money, player/vehicle positions.
   - Farm shack: placeholder wooden cabin + prism roof with solid collision,
     placed south of spawn as the home landmark.
 
-### M1.5 — Side missions ×3
-(a) Winch a stranded car off the downlope (rope/winch force, no death —
+### M1.5 — Side missions ×3  ✅ VERIFIED (headless PASS)
+(a) Winch a stranded car off the downslope (rope/winch force, no death —
     failure costs time/money). (b) Clear a felled tree blocking the road.
     (c) Deliver a special load before the rain window closes.
 - Check (headless): each mission completes via scripted actions; failure
   paths recoverable (no softlock — GDD rule).
+- Result: `mission_test.tscn` PASS — all three missions complete and both
+  failure paths recover; final money $380 (= -$20 winch recovery fee, +$150
+  winch, +$100 clear, +$150 rush retry). M1.1–M1.4 still PASS (no regressions).
+- Notes:
+  - **Winch** (`MissionWinch`): stranded truck = frozen RigidBody3D (stuck in
+    place until hooked); the winch reels it toward the recovery anchor at a
+    constant 3 m/s along the ground — deterministic, never stalls. A slid-away
+    truck (out-of-bounds) is winched back to the start for a $20 fee
+    (`setback`) and re-hooked, so failure costs money but is always recoverable.
+  - **Clear** (`MissionClear`): felled trunk = 3 cylinder sections blocking a
+    dirt track; saw each (`cut_section`) → all gone = done ($100). No fail
+    state (always completable).
+  - **Rush** (`MissionRush`): special load = value-0 log + glowing marker; the
+    ~90 s rain window opens on pickup; deliver to the mill in time = $250. If
+    the window closes a new one opens and the reward drops to $150 (retryable —
+    never a softlock).
+  - Lesson (physics): force-based towing (`apply_central_force`) stalls on the
+    stepped voxel slope — the truck crept ~1.7 m in 7 s. Replaced with
+    constant-speed positional reeling.
+  - Lesson (reparenting): pickup must remove a log from its **actual** parent
+    (a mission-spawned log is not under the player's parent).
+  - Lesson (tree order): set `global_position` only **after** `add_child` — a
+    node not yet in the tree returns an empty transform.
 
 ### M1.6 — Weather: mud
 Rain state softens terrain: deeper ruts, less traction, visual tint.

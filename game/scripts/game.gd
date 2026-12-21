@@ -11,6 +11,11 @@ var camera: Camera3D
 var tractor: Tractor
 var trailer: Trailer
 
+## M1.5 side missions
+var mission_winch: MissionWinch
+var mission_clear: MissionClear
+var mission_rush: MissionRush
+
 ## Economy
 const LOG_VALUE := 25                   ## $ per log delivered to the mill
 var money := 0
@@ -41,8 +46,40 @@ func _ready() -> void:
     _build_mill()
     _build_shack()
     _build_hud()
+    _spawn_missions()
     for t in trees:
         t.felled.connect(_on_tree_felled)
+
+
+## M1.5: the three side missions. Each is self-contained; they report back
+## through `completed(reward)` and the game pays out + refreshes the HUD.
+func _spawn_missions() -> void:
+    mission_winch = MissionWinch.new()
+    mission_winch.terrain = terrain
+    add_child(mission_winch)
+    mission_clear = MissionClear.new()
+    mission_clear.terrain = terrain
+    add_child(mission_clear)
+    mission_rush = MissionRush.new()
+    mission_rush.terrain = terrain
+    add_child(mission_rush)
+    for m in [mission_winch, mission_clear, mission_rush]:
+        m.completed.connect(_on_mission_completed)
+    mission_winch.setback.connect(_on_mission_setback)
+
+
+func _on_mission_completed(reward: int) -> void:
+    money += reward
+    money_changed.emit(money)
+    _update_hud()
+
+
+## A winch failure (truck slid away) costs a recovery fee — failure always
+## has a price, but the mission stays recoverable (GDD: no softlocks).
+func _on_mission_setback(_reason: String) -> void:
+    money -= MissionWinch.RECOVERY_FEE
+    money_changed.emit(money)
+    _update_hud()
 
 
 func _spawn_tractor_and_trailer() -> void:
@@ -106,14 +143,37 @@ func _physics_process(_delta: float) -> void:
             player.drop_log()
         else:
             _try_unload_trailer()
+    # M1.5 mission interactions (winch hook + saw the blocked trunk)
+    _update_mission_interactions()
     # Mill delivery: walk into the zone while carrying and the logs sell.
-    if player != null and mill_zone != null \
-            and not player.carried_logs.is_empty() \
-            and mill_zone.overlaps_body(player):
-        _deliver_carried()
+    if player != null and mill_zone != null and mill_zone.overlaps_body(player):
+        # the rush load delivers first (pulled from the carry so it isn't
+        # also sold as a $0 log)
+        if mission_rush != null:
+            mission_rush.try_deliver(player)
+        if not player.carried_logs.is_empty():
+            _deliver_carried()
     # Trailer delivery: position-based (the trailer is a Node3D now).
     if trailer != null and not trailer.loaded_logs.is_empty() and _trailer_at_mill():
         _sell_trailer_logs()
+
+
+func _update_mission_interactions() -> void:
+    if player == null:
+        return
+    # (a) Winch: beside the stranded truck, hook it with the winch key.
+    if mission_winch != null and not mission_winch.done \
+            and mission_winch.truck != null and is_instance_valid(mission_winch.truck) \
+            and InputMap.has_action("winch") \
+            and Input.is_action_just_pressed("winch") \
+            and player.global_position.distance_to(mission_winch.truck.global_position) < 4.5:
+        mission_winch.try_winch()
+    # (b) Clear: beside the fallen trunk, one saw stroke per cut press.
+    if mission_clear != null and not mission_clear.done \
+            and player.global_position.distance_to(mission_clear.road_pos) < 3.5 \
+            and InputMap.has_action("cut") \
+            and Input.is_action_just_pressed("cut"):
+        mission_clear.cut_section()
 
 
 ## Load one carried log onto the trailer (player must be near it).

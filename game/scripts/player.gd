@@ -149,8 +149,10 @@ func try_pickup_log() -> bool:
             best = log
     if best == null:
         return false
-    var gp := get_parent()
-    gp.remove_child(best)
+    # remove from wherever it lives (world, a mission, …) then ride the carry point
+    var bp := best.get_parent()
+    if bp != null:
+        bp.remove_child(best)
     carry_point.add_child(best)
     best.transform = Transform3D.IDENTITY
     best.freeze = true
@@ -190,6 +192,7 @@ func _ensure_actions() -> void:
         "move_left": KEY_A, "move_right": KEY_D, "cut": KEY_E,
         "pickup_log": KEY_F, "drop_log": KEY_Q,
         "save_game": KEY_F5, "load_game": KEY_F9,
+        "winch": KEY_G,
     }
     for action: String in defs:
         InputMap.add_action(action)
