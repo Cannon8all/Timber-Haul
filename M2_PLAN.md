@@ -65,8 +65,10 @@ contracts); accepting/handing in updates it.
 
 ---
 
-## Definition of done (M2)
-All increments above pass their headless checks with no regressions in the M1
-suite; the valley world hosts the river/float/jam loop and the economy
-(progression + upgrades + jobs) is live. Multiplayer (M3) and content/polish
-(M4) follow.
+## Definition of done (M2) — ACHIEVED
+All seven increments pass their headless checks with no regressions in the M1
+suite (full suite **14/14 green**). The integrated valley world
+(`valley_world.gd`) wires terrain + river (water / float / jam) + seasons +
+economy (progression → upgrades & jobs) together, verified by
+`valley_world_test.tscn` (9/9 wiring checks). Multiplayer (M3) and
+content/polish (M4) follow.
