@@ -8,6 +8,8 @@ var terrain: VoxelTerrain
 var trees: Array[FellingTree] = []
 var player: Player
 var camera: Camera3D
+var tractor: Tractor
+var trailer: Trailer
 
 ## Economy
 const LOG_VALUE := 25                   ## $ per log delivered to the mill
@@ -35,18 +37,127 @@ func _ready() -> void:
     _spawn_trees()
     _spawn_player()
     _spawn_camera()
+    _spawn_tractor_and_trailer()
     _build_mill()
     _build_hud()
     for t in trees:
         t.felled.connect(_on_tree_felled)
 
 
+func _spawn_tractor_and_trailer() -> void:
+    tractor = Tractor.new()
+    add_child(tractor)
+    # Parked EAST of the player spawn (16,29). The first attempt (16,28) sat
+    # directly on the player's northward walking path toward the trees and
+    # 1 m from the spawn, blocking movement (broke the M1.1 walk check).
+    var h1 := terrain.height_at(22, 29)
+    tractor.global_position = Vector3(22, h1 + 0.7, 29)
+    trailer = Trailer.new()
+    add_child(trailer)
+    # parked behind the tractor; game.gd script-follows it from here on
+    # (the old Generic6DOF hitch joint was unreliable under load)
+    trailer.global_position = Vector3(22, h1 + 0.7, 32.15)
+
+
+## Scripted trailer follow: lerp the trailer toward a point behind the
+## tractor and yaw it to face the tractor. Reliable (no joint to blow up).
+const TRAILER_HITCH_DIST := 3.15
+const TRAILER_FOLLOW_SPEED := 8.0  # lerp rate per second
+
+
+func _update_trailer_follow(delta: float) -> void:
+    if tractor == null or trailer == null:
+        return
+    var fwd := -tractor.global_transform.basis.z
+    fwd.y = 0.0
+    if fwd.length() < 0.1:
+        return
+    fwd = fwd.normalized()
+    var target := tractor.global_position - fwd * TRAILER_HITCH_DIST
+    target.y = terrain.height_at(target.x, target.z) + trailer.rest_height
+    var alpha := clampf(TRAILER_FOLLOW_SPEED * delta, 0.0, 1.0)
+    trailer.global_position = trailer.global_position.lerp(target, alpha)
+    var to_tractor := tractor.global_position - trailer.global_position
+    to_tractor.y = 0.0
+    if to_tractor.length() > 0.2:
+        var target_yaw := atan2(-to_tractor.x, -to_tractor.z)
+        trailer.rotation.y = lerp_angle(trailer.rotation.y, target_yaw, alpha)
+
+
+## Position-based mill check (the trailer is a Node3D now, not a physics body).
+func _trailer_at_mill() -> bool:
+    if trailer == null or mill_zone == null:
+        return false
+    var tp := trailer.global_position
+    var mp := mill_zone.global_position
+    return abs(tp.x - mp.x) < 3.5 and abs(tp.z - mp.z) < 3.5
+
+
 func _physics_process(_delta: float) -> void:
+    _update_trailer_follow(_delta)
+    # Context actions live here (game knows about the trailer; the player
+    # only knows about logs).
+    if InputMap.has_action("pickup_log") and Input.is_action_just_pressed("pickup_log"):
+        if not _try_load_trailer():
+            player.try_pickup_log()
+    if InputMap.has_action("drop_log") and Input.is_action_just_pressed("drop_log"):
+        if not player.carried_logs.is_empty():
+            player.drop_log()
+        else:
+            _try_unload_trailer()
     # Mill delivery: walk into the zone while carrying and the logs sell.
     if player != null and mill_zone != null \
             and not player.carried_logs.is_empty() \
             and mill_zone.overlaps_body(player):
         _deliver_carried()
+    # Trailer delivery: position-based (the trailer is a Node3D now).
+    if trailer != null and not trailer.loaded_logs.is_empty() and _trailer_at_mill():
+        _sell_trailer_logs()
+
+
+## Load one carried log onto the trailer (player must be near it).
+func _try_load_trailer() -> bool:
+    if trailer == null or player.carried_logs.is_empty():
+        return false
+    if player.global_position.distance_to(trailer.global_position) > 4.0:
+        return false
+    var log: LogProp = player.carried_logs.back()
+    if trailer.try_load(log):
+        player.carried_logs.pop_back()
+        player.logs_changed.emit(player.carried_logs.size())
+        _update_hud()
+        return true
+    return false
+
+
+## Unload one log from the trailer into the world (player must be near it).
+func _try_unload_trailer() -> bool:
+    if trailer == null or trailer.loaded_logs.is_empty():
+        return false
+    if player.global_position.distance_to(trailer.global_position) > 4.0:
+        return false
+    var drop := player.global_position + player.facing() * 2.0
+    drop.y = terrain.height_at(drop.x, drop.z) + 0.35
+    var log := trailer.try_unload(self, drop)
+    if log != null:
+        _update_hud()
+        return true
+    return false
+
+
+## Sell everything on the trailer when it rolls into the mill zone.
+func _sell_trailer_logs() -> void:
+    var count := trailer.loaded_logs.size()
+    var total := 0
+    for log in trailer.loaded_logs:
+        if is_instance_valid(log):
+            total += log.value
+            log.queue_free()
+    trailer.loaded_logs.clear()
+    money += total
+    money_changed.emit(money)
+    print("[game] trailer delivered %d log(s) for $%d — balance $%d" % [count, total, money])
+    _update_hud()
 
 
 ## A felled tree yields 2-3 logs scattered along its fall direction.
@@ -120,8 +231,9 @@ func _build_hud() -> void:
 func _update_hud() -> void:
     if hud_label == null:
         return
-    hud_label.text = "Money: $%d   Carried: %d/%d   [E] cut  [F] pick up  [Q] drop   Mill: walk in to sell" % [
-        money, player.carried_logs.size(), Player.MAX_CARRY]
+    var trailer_n := trailer.loaded_logs.size() if trailer != null else 0
+    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d   [E] cut  [F] pick up/load  [Q] drop/unload   Mill: drive/walk in to sell" % [
+        money, player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS]
 
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world

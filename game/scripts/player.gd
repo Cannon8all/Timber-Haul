@@ -71,10 +71,8 @@ func _physics_process(delta: float) -> void:
     rotation.y = look_yaw
     move_and_slide()
     _update_cut(delta)
-    if InputMap.has_action("pickup_log") and Input.is_action_just_pressed("pickup_log"):
-        try_pickup_log()
-    if InputMap.has_action("drop_log") and Input.is_action_just_pressed("drop_log"):
-        drop_log()
+    # NOTE: F (pickup/load) and Q (drop/unload) are handled in game.gd, which
+    # knows about the trailer; the player only exposes try_pickup_log/drop_log.
     # carried logs ride the carry point (frozen bodies don't reliably follow
     # a moved parent, so pin them explicitly every tick)
     for log in carried_logs:

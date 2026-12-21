@@ -29,10 +29,32 @@ Felled tree yields log props; player picks up, carries, delivers to mill.
 - Check (headless): scripted pickup → deliver → money increases by log value;
   HUD label updates; no logs lost (count invariant).
 
-### M1.3 — Tractor + trailer
+### M1.3 — Tractor + trailer  ✅ VERIFIED (headless PASS)
 Drivable tractor (port M0 vehicle), trailer attach, load logs, haul to mill.
 - Check (headless): tractor drives loop without NaN/fall-through; trailer
   follows; loaded logs stay on trailer over bumps; unload at mill → money.
+- Result: `tractor_test.tscn` PASS — covered 23.6 m, 2/4 waypoints, trailer
+  held 2.76–3.94 m, 2 logs loaded → stayed on over the drive → mill paid $50.
+- Lessons (all probe-verified, kept in code comments):
+  - `engine_force` POSITIVE drives this VehicleBody toward local **+Z**
+    (backward vs the −Z forward convention) → forward throttle needs a
+    NEGATIVE force. Sign was the #1 time sink.
+  - POSITIVE `steering` turns the tractor **RIGHT** (matches keyboard
+    move_right→+steer→right); the scripted waypoint controller must negate
+    the cross product.
+  - Generic6DOFJoint3D hitch between two VehicleBody3D bodies is
+    **unreliable under load** (free-fell on a spawn-height mismatch, drifted
+    16 m in the drive test). Replaced with a **scripted follower**: game.gd
+    lerps the trailer toward a point behind the tractor each tick (same
+    explicit pinning the carried logs use). Rock-solid; trailer is a Node3D.
+  - Angular X/Z locks on a tow joint fight slope-induced pitch and freeze the
+    rig; a real trailer pitches/rolls on its own wheels.
+  - 0.45 m wheels beat 0.6 m on the 0.5 m voxel steps (21 m vs 5 m covered —
+    the taller rig tips/loses contact). 4000 N out-muscles the slopes; 5500 N
+    wheeled/oscillated.
+  - Tractor + trailer must spawn clear of the player's walking path (the
+    first spot (16,28) sat on the M1.1 walk line and broke it) and the
+    trailer at the tractor's own height.
 
 ### M1.4 — Farm shack + save/load
 Shack = home base/spawn. Full-state save/load: terrain deformation, tree
