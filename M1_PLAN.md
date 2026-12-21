@@ -145,5 +145,8 @@ hill with player + tractor + 10 standing trees + mill; a full playthrough
 (shack → fell → load → mill → mission → save → load) completes without
 manual file editing.
 - Status: the **six headless checks PASS** (M1.1–M1.6, each via its own test
-  scene, no regressions). Still open: the windowed 60 fps run (needs a
-  display) and one continuous scripted playthrough (capstone integration).
+  scene, no regressions), plus the **capstone playthrough** —
+  `playthrough_test.tscn` runs shack → fell → load → mill → mission → save →
+  mutate → load as one continuous session (money $0 → $25 mill → $125 mission
+  → saved → mutated to $902 → loaded back to $125, player restored). Still
+  open: the windowed 60 fps run (needs a display).
