@@ -744,20 +744,20 @@ func _spawn_forest() -> void:
     var leaf_mat := StandardMaterial3D.new()
     leaf_mat.albedo_color = Color(0.17, 0.38, 0.17)
     leaf_mat.roughness = 1.0
-    var trunk_mm := MultiMeshInstance3D.new()
     var tm := MultiMesh.new()
+    tm.mesh = trunk_mesh
     tm.transform_format = MultiMesh.TRANSFORM_3D
     tm.instance_count = spots.size()
+    var trunk_mm := MultiMeshInstance3D.new()
     trunk_mm.multimesh = tm
-    trunk_mm.mesh = trunk_mesh
     trunk_mm.material_override = trunk_mat
     add_child(trunk_mm)
-    var leaf_mm := MultiMeshInstance3D.new()
     var lm := MultiMesh.new()
+    lm.mesh = leaf_mesh
     lm.transform_format = MultiMesh.TRANSFORM_3D
     lm.instance_count = spots.size()
+    var leaf_mm := MultiMeshInstance3D.new()
     leaf_mm.multimesh = lm
-    leaf_mm.mesh = leaf_mesh
     leaf_mm.material_override = leaf_mat
     add_child(leaf_mm)
     for i in spots.size():
