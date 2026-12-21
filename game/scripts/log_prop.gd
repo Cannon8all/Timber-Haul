@@ -27,7 +27,7 @@ func _ready() -> void:
     mesh.mesh = cm
     mesh.rotation_degrees = Vector3(90, 0, 0)
     var log_mat := StandardMaterial3D.new()
-    log_mat.albedo_color = Color(0.38, 0.26, 0.15)
+    log_mat.albedo_color = Color(0.45, 0.30, 0.16)
     log_mat.roughness = 1.0
     mesh.material_override = log_mat
     add_child(mesh)

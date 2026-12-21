@@ -21,8 +21,10 @@ var heights: PackedFloat32Array          ## quantized column heights, idx = z*gr
 var raw_heights: PackedFloat32Array      ## unquantized accumulation buffer (ruts sink gradually)
 
 # --- weather (M1.6): rain softens the ground into mud ---
-const DRY_COLOR := Color(0.42, 0.33, 0.22)
-const MUD_COLOR := Color(0.24, 0.17, 0.11)   # dark, saturated mud
+# The chunk albedo stays near-neutral: the vivid palette lives in the
+# per-vertex tint (_terrain_tint), so mud darkening multiplies cleanly.
+const DRY_COLOR := Color(0.96, 0.93, 0.88)
+const MUD_COLOR := Color(0.44, 0.32, 0.21)    # dark, saturated mud
 const MUD_DEPTH_BONUS := 1.0                 # fully-wet ruts sink 2x deeper
 var wetness := 0.0                           # 0 = dry .. 1 = muddy
 var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
@@ -418,19 +420,21 @@ func _build_skirt() -> void:
     add_child(mi)
 
 
-## Deterministic ground tint (no texture assets needed): green grass on low
-## ground, drier earth up high, with smooth large-scale patchiness and fine
-## grain so it never reads as one flat colour. Multiplied into the chunk
-## albedo — set_wetness still darkens everything toward mud.
+## Deterministic ground tint (no texture assets needed): lush saturated grass
+## on low ground, warm red-brown earth up high, patchy meadow variation and
+## fine grain — the reference-art look. Multiplied into the near-neutral
+## chunk albedo, so set_wetness still darkens everything toward mud.
 func _terrain_tint(x: float, z: float, h: float) -> Color:
     var n1 := sin(x * 0.55 + sin(z * 0.31) * 2.0)
     var n2 := sin(z * 0.71 + sin(x * 0.23) * 1.7)
     var n3 := sin(x * 1.9 + 0.7) * sin(z * 2.3 + 1.3)     # mid-scale mottling
     var patch := (n1 + n2) * 0.3 + n3 * 0.2 + 0.5         # 0..1 patches
-    var dry_amt := clampf((h - 1.2) / 3.5, 0.0, 1.0) * 0.6 + patch * 0.25
-    # channel values above 1 are fine: they scale the chunk albedo
-    var grass := Color(0.62, 1.50, 0.48)
-    var earth := Color(1.25, 1.10, 0.88)
-    var c := grass.lerp(earth, clampf(dry_amt, 0.0, 1.0))
-    var grain := (sin(x * 6.7 + z * 3.1) * 0.06 + n3 * 0.05)  # fine grain
-    return Color(c.r + grain, c.g + grain, c.b + grain, 1.0)
+    var grass_a := Color(0.36, 0.55, 0.17)                # deep green
+    var grass_b := Color(0.58, 0.74, 0.28)                # sunny yellow-green
+    var earth := Color(0.60, 0.37, 0.19)                  # warm red-brown dirt
+    var g := grass_a.lerp(grass_b, clampf(patch * 1.5, 0.0, 1.0))
+    var dry_amt := clampf((h - 1.4) / 2.8, 0.0, 1.0) * 0.75
+    var c := g.lerp(earth, dry_amt)
+    var grain := sin(x * 6.7 + z * 3.1) * 0.03 + n3 * 0.02   # fine grain
+    return Color(clampf(c.r + grain, 0, 1), clampf(c.g + grain, 0, 1),
+            clampf(c.b + grain, 0, 1), 1.0)

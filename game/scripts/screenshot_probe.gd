@@ -8,6 +8,7 @@ var game: Node
 
 
 func _ready() -> void:
+    # DisplayServer.window_set_size(Vector2i(1280, 720))  # A-B test
     var scene := load("res://scenes/game.tscn") as PackedScene
     game = scene.instantiate()
     add_child(game)

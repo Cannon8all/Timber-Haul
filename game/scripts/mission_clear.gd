@@ -24,7 +24,7 @@ func _ready() -> void:
     rbox.size = Vector3(6.0, 0.05, 3.0)
     road.mesh = rbox
     var rmat := StandardMaterial3D.new()
-    rmat.albedo_color = Color(0.36, 0.29, 0.2)
+    rmat.albedo_color = Color(0.56, 0.33, 0.17)   # warm red dirt track
     rmat.roughness = 1.0
     road.material_override = rmat
     road.position = Vector3(road_pos.x, y + 0.03, road_pos.z)

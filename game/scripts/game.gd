@@ -25,7 +25,7 @@ var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
 var hud_label: Label
 signal money_changed(amount: int)
 
-@export var forest_tree_count := 420    ## cheap visual forest (MultiMesh)
+@export var forest_tree_count := 520    ## cheap visual forest (MultiMesh)
 
 const MOUSE_SENS := 0.0025              ## radians per pixel of mouse motion
 var _camera_pitch := 0.0
@@ -52,6 +52,7 @@ func _ready() -> void:
     _build_mill()
     _build_shack()
     _spawn_forest()
+    _build_backdrop()
     _build_hud()
     _spawn_missions()
     for t in trees:
@@ -679,33 +680,34 @@ func _unhandled_input(event: InputEvent) -> void:
         load_game()
 
 
-## Sky, sun and light haze — the slice rendered with no environment and no
-## light of its own, which made the 3D hill read as flat.
+## Sky, sun and atmosphere — bright, warm, saturated (reference-art look):
+## golden-hour sun, sky ambient, clear sky gradient, no fog on the 32 m map.
 func _build_environment() -> void:
     var we := WorldEnvironment.new()
     var env := Environment.new()
     var sm := ProceduralSkyMaterial.new()
-    sm.sky_top_color = Color(0.30, 0.52, 0.86)
-    sm.sky_horizon_color = Color(0.72, 0.80, 0.92)
-    sm.ground_bottom_color = Color(0.24, 0.27, 0.23)
-    sm.ground_horizon_color = Color(0.72, 0.80, 0.92)
+    sm.sky_top_color = Color(0.20, 0.44, 0.80)
+    sm.sky_horizon_color = Color(0.72, 0.82, 0.90)
+    sm.ground_bottom_color = Color(0.28, 0.30, 0.24)
+    sm.ground_horizon_color = Color(0.72, 0.82, 0.90)
     var sky := Sky.new()
     sky.sky_material = sm
     env.sky = sky
     env.background_mode = Environment.BG_SKY
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-    env.ambient_light_energy = 1.1
-    # no fog: the map is only 32 m across and fog just washed it all to haze
+    env.ambient_light_energy = 1.05
+    # no fog: the map is only 32 m across and fog just washed it to haze
     env.fog_enabled = false
-    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
     we.environment = env
     add_child(we)
     var sun := DirectionalLight3D.new()
-    # sun from behind the default view (south-east, slightly high): lights the
-    # ground the player looks across, casts readable tree shadows
-    sun.rotation_degrees = Vector3(-50.0, 15.0, 0.0)
+    # warm golden sun from behind-right of the default view: lights the ground
+    # the player looks across and casts long readable tree shadows
+    sun.rotation_degrees = Vector3(-58.0, 25.0, 0.0)
+    sun.light_color = Color(1.0, 0.93, 0.80)
     sun.shadow_enabled = true
-    sun.light_energy = 1.35
+    sun.light_energy = 1.3
     add_child(sun)
 
 
@@ -717,7 +719,7 @@ func _spawn_forest() -> void:
     var rng := RandomNumberGenerator.new()
     rng.seed = 20261221        # deterministic — headless tests stay reproducible
     var keeps := [
-        {"p": Vector2(16, 29), "r": 6.0},   # player spawn + path north
+        {"p": Vector2(16, 29), "r": 11.5},  # player spawn + path north (sunlit yard)
         {"p": Vector2(16, 32), "r": 5.0},   # shack
         {"p": Vector2(22, 29), "r": 4.0},   # tractor
         {"p": mill_pos, "r": 7.0},          # mill yard
@@ -727,7 +729,7 @@ func _spawn_forest() -> void:
         keeps.append({"p": s, "r": 4.5})    # the interactive stand
     var spots: Array[Vector2] = []
     var attempts := 0
-    while spots.size() < forest_tree_count and attempts < forest_tree_count * 60:
+    while spots.size() < forest_tree_count and attempts < forest_tree_count * 150:
         attempts += 1
         var p := Vector2(rng.randf_range(1.5, 30.5), rng.randf_range(1.5, 30.5))
         var blocked := false
@@ -739,25 +741,30 @@ func _spawn_forest() -> void:
             continue
         var too_close := false
         for q in spots:
-            if p.distance_squared_to(q) < 1.21:    # ~1.1 m minimum spacing
+            if p.distance_squared_to(q) < 0.72:    # ~0.85 m minimum spacing
                 too_close = true
                 break
         if too_close:
             continue
         spots.append(p)
+    # tall slim pines with a two-tier cone canopy (reference-art silhouette)
     var trunk_mesh := CylinderMesh.new()
-    trunk_mesh.top_radius = 0.16
-    trunk_mesh.bottom_radius = 0.28
-    trunk_mesh.height = 3.0
+    trunk_mesh.top_radius = 0.13
+    trunk_mesh.bottom_radius = 0.24
+    trunk_mesh.height = 5.0
     var trunk_mat := StandardMaterial3D.new()
-    trunk_mat.albedo_color = Color(0.36, 0.25, 0.15)
+    trunk_mat.albedo_color = Color(0.32, 0.20, 0.12)
     trunk_mat.roughness = 1.0
-    var leaf_mesh := CylinderMesh.new()
-    leaf_mesh.top_radius = 0.03
-    leaf_mesh.bottom_radius = 1.35
-    leaf_mesh.height = 3.6
+    var lower_mesh := CylinderMesh.new()
+    lower_mesh.top_radius = 0.12
+    lower_mesh.bottom_radius = 1.30
+    lower_mesh.height = 3.4
+    var upper_mesh := CylinderMesh.new()
+    upper_mesh.top_radius = 0.02
+    upper_mesh.bottom_radius = 0.95
+    upper_mesh.height = 3.8
     var leaf_mat := StandardMaterial3D.new()
-    leaf_mat.albedo_color = Color(0.17, 0.38, 0.17)
+    leaf_mat.albedo_color = Color(0.11, 0.31, 0.13)
     leaf_mat.roughness = 1.0
     var tm := MultiMesh.new()
     tm.mesh = trunk_mesh
@@ -767,18 +774,136 @@ func _spawn_forest() -> void:
     trunk_mm.multimesh = tm
     trunk_mm.material_override = trunk_mat
     add_child(trunk_mm)
-    var lm := MultiMesh.new()
-    lm.mesh = leaf_mesh
-    lm.transform_format = MultiMesh.TRANSFORM_3D
-    lm.instance_count = spots.size()
-    var leaf_mm := MultiMeshInstance3D.new()
-    leaf_mm.multimesh = lm
-    leaf_mm.material_override = leaf_mat
-    add_child(leaf_mm)
+    var lmm := MultiMesh.new()
+    lmm.mesh = lower_mesh
+    lmm.transform_format = MultiMesh.TRANSFORM_3D
+    lmm.use_colors = true
+    lmm.instance_count = spots.size()
+    var lower_mm := MultiMeshInstance3D.new()
+    lower_mm.multimesh = lmm
+    lower_mm.material_override = leaf_mat
+    add_child(lower_mm)
+    var umm := MultiMesh.new()
+    umm.mesh = upper_mesh
+    umm.transform_format = MultiMesh.TRANSFORM_3D
+    umm.use_colors = true
+    umm.instance_count = spots.size()
+    var upper_mm := MultiMeshInstance3D.new()
+    upper_mm.multimesh = umm
+    upper_mm.material_override = leaf_mat
+    add_child(upper_mm)
     for i in spots.size():
         var p: Vector2 = spots[i]
-        var s := 0.7 + float(i * 37 % 100) / 100.0 * 0.8    # per-tree scale 0.7..1.5
+        var s := 0.75 + float(i * 37 % 100) / 100.0 * 0.95   # per-tree scale 0.75..1.7
         var b := Basis(Vector3.UP, float(i * 53 % 360) * TAU / 360.0)
         var y := terrain.height_at(p.x, p.y)
-        tm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 1.5 * s, p.y)))
-        lm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 4.6 * s, p.y)))
+        tm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 2.5 * s, p.y)))
+        lmm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 4.4 * s, p.y)))
+        umm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 6.4 * s, p.y)))
+        # per-tree green variation: deep pine base, slight hue/brightness drift
+        var v := 0.82 + float(i * 61 % 100) / 100.0 * 0.45    # 0.82..1.27
+        var warm := float(i * 17 % 100) / 100.0               # 0..1 hue drift
+        var col := Color(0.11 * v * (0.85 + warm * 0.35), 0.31 * v,
+                0.13 * v * (1.05 - warm * 0.3))
+        lmm.set_instance_color(i, col)
+        umm.set_instance_color(i, col)
+
+
+## Distant backdrop: an endless surrounding plain (radial grass→haze gradient
+## disc) plus three rings of forested mountains on it — near = dark pine,
+## far = blue-grey atmospheric perspective. The island sits on the plain like
+## a plateau with dirt cliffs, so the horizon reads vast like the reference
+## art. Pure decoration — no collision, far outside the boundary walls.
+func _build_backdrop() -> void:
+    _build_plain()
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 777
+    var center := Vector2(16, 16)
+    var rings := [
+        {"r0": 72.0, "r1": 105.0, "n": 26, "h0": 12.0, "h1": 30.0, "col": Color(0.17, 0.31, 0.20)},
+        {"r0": 112.0, "r1": 155.0, "n": 30, "h0": 22.0, "h1": 52.0, "col": Color(0.33, 0.47, 0.48)},
+        {"r0": 165.0, "r1": 220.0, "n": 34, "h0": 34.0, "h1": 78.0, "col": Color(0.52, 0.63, 0.68)},
+    ]
+    for ring in rings:
+        var mat := StandardMaterial3D.new()
+        mat.albedo_color = ring["col"]
+        mat.roughness = 1.0
+        var mm := MultiMesh.new()
+        var cone := CylinderMesh.new()
+        cone.top_radius = 0.03
+        cone.bottom_radius = 1.0
+        cone.height = 1.0
+        mm.mesh = cone
+        mm.transform_format = MultiMesh.TRANSFORM_3D
+        mm.instance_count = int(ring["n"])
+        var mi := MultiMeshInstance3D.new()
+        mi.multimesh = mm
+        mi.material_override = mat
+        mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(mi)
+        for i in int(ring["n"]):
+            var ang := rng.randf_range(0.0, TAU)
+            var rad := rng.randf_range(float(ring["r0"]), float(ring["r1"]))
+            var h := rng.randf_range(float(ring["h0"]), float(ring["h1"]))
+            var rw := h * rng.randf_range(0.6, 0.95)
+            var pos := center + Vector2(cos(ang), sin(ang)) * rad
+            # NOTE: scale the BASIS only — Transform3D.scaled() would scale the
+            # origin too, launching mountains kilometres away and into the sky
+            var b := Basis().scaled(Vector3(rw, h, rw))
+            mm.set_instance_transform(i,
+                    Transform3D(b, Vector3(pos.x, PLAIN_Y - 0.4 + h * 0.5, pos.y)))
+
+
+const PLAIN_Y := -2.4          ## the surrounding plain's height (under island rim)
+
+
+## The endless plain: concentric vertex-coloured rings, grass green at the
+## island fading to haze blue at the horizon. One static mesh, ~800 verts.
+func _build_plain() -> void:
+    var segs := 96
+    # full disc (starts just off-centre): the plain passes UNDER the island,
+    # which reads as a plateau with dirt cliffs; no moat gap at the rim
+    var radii: Array[float] = [0.5, 8.0, 16.0, 22.0, 34.0, 52.0, 80.0, 120.0, 175.0, 250.0, 360.0]
+    var near_col := Color(0.26, 0.44, 0.14)
+    var far_col := Color(0.24, 0.38, 0.42)   # clearly land against the sky
+    var center := Vector2(16, 16)
+    var verts := PackedVector3Array()
+    var norms := PackedVector3Array()
+    var cols := PackedColorArray()
+    var idx := PackedInt32Array()
+    for r in radii.size():
+        var rad := radii[r]
+        var t := smoothstep(30.0, 220.0, rad)
+        var c := near_col.lerp(far_col, t)
+        for s in segs:
+            var ang := TAU * float(s) / float(segs)
+            verts.append(Vector3(center.x + cos(ang) * rad, PLAIN_Y, center.y + sin(ang) * rad))
+            norms.append(Vector3.UP)
+            cols.append(c)
+    for r in radii.size() - 1:
+        for s in segs:
+            var a := r * segs + s
+            var b := r * segs + (s + 1) % segs
+            var c2 := (r + 1) * segs + s
+            var d := (r + 1) * segs + (s + 1) % segs
+            idx.append_array(PackedInt32Array([a, c2, b, b, c2, d]))
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = verts
+    arrays[Mesh.ARRAY_NORMAL] = norms
+    arrays[Mesh.ARRAY_COLOR] = cols
+    arrays[Mesh.ARRAY_INDEX] = idx
+    var am := ArrayMesh.new()
+    am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = Color.WHITE
+    mat.roughness = 1.0
+    mat.vertex_color_use_as_albedo = true
+    # render double-sided: the ring winding alone can face away from the view
+    # and pure backface culling made the whole plain invisible from above
+    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var mi := MeshInstance3D.new()
+    mi.mesh = am
+    mi.material_override = mat
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(mi)
