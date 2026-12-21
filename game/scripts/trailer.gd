@@ -1,5 +1,6 @@
 class_name Trailer
 extends Node3D
+const Tex := preload("res://scripts/textures.gd")
 ## Log trailer towed behind the tractor. Carries up to MAX_LOGS bucked logs.
 ##
 ## M1.3 note: originally towed by a Generic6DOFJoint3D hitch, but that joint
@@ -24,8 +25,9 @@ func _ready() -> void:
     mesh.mesh = mbox
     mesh.position = Vector3(0, 0.6, 0)
     var bed_mat := StandardMaterial3D.new()
-    bed_mat.albedo_color = Color(0.38, 0.27, 0.17)
+    bed_mat.albedo_color = Color.WHITE   # plank texture carries the colour
     bed_mat.roughness = 1.0
+    bed_mat.albedo_texture = Tex.planks()
     mesh.material_override = bed_mat
     add_child(mesh)
     # decorative wheels (the trailer is towed, not powered — no physics wheels)

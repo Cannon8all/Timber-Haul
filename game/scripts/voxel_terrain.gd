@@ -29,6 +29,15 @@ const MUD_DEPTH_BONUS := 1.0                 # fully-wet ruts sink 2x deeper
 var wetness := 0.0                           # 0 = dry .. 1 = muddy
 var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
 
+## Trample mask (0..1 per cell): grass worn to bare dirt by wheels/feet.
+## Recoloured in _terrain_tint and sunk slightly by deform() ruts.
+var trampled: PackedFloat32Array = PackedFloat32Array()
+const TRAMPLE_COLOR := Color(0.40, 0.26, 0.13)   # worn earth, darker than fresh dirt
+
+## Optional detail texture multiplied into the ground albedo (set by game.gd
+## before _ready; the chunk mesh carries world-space UVs for it).
+var ground_texture: Texture2D = null
+
 # --- instrumentation (read by benchmark.gd) ---
 var rebuild_count: int = 0
 var rebuild_time_total_us: int = 0
@@ -53,8 +62,12 @@ func _ready() -> void:
     heights.resize(grid_size * grid_size)
     raw_heights = PackedFloat32Array()
     raw_heights.resize(grid_size * grid_size)
+    trampled = PackedFloat32Array()
+    trampled.resize(grid_size * grid_size)
     if terrain_shape == "valley":
         _generate_valley()
+    elif terrain_shape == "bigmap":
+        _generate_bigmap()
     else:
         _generate_hills()
     _quantize_all()
@@ -96,6 +109,39 @@ func _generate_valley() -> void:
             raw_heights[z * grid_size + x] = h
 
 
+## The big map (game.gd uses grid 512 @ 0.5 m = 256 m x 256 m, ~64x the M1
+## area). The home 32 m box (cells 0..63) keeps the EXACT M1 hill formula so
+## every test, landmark and save stays valid; outside it the same formula
+## continues (the dome fades to zero, the sines are continuous) and broad,
+## gently rolling hills ramp in beyond a 24 m blend band — slopes stay inside
+## what the tractor can climb (no stranded-vehicle softlocks).
+func _generate_bigmap() -> void:
+    var fn := FastNoiseLite.new()
+    fn.seed = 90210
+    fn.fractal_type = FastNoiseLite.FRACTAL_FBM
+    fn.fractal_octaves = 2
+    fn.frequency = 0.0045        # per metre -> ~220 m wavelengths, ~9° max slope
+    var fn2 := FastNoiseLite.new()
+    fn2.seed = 5150
+    fn2.fractal_type = FastNoiseLite.FRACTAL_FBM
+    fn2.fractal_octaves = 2
+    fn2.frequency = 0.0018       # very broad swells for horizon variety
+    for z in grid_size:
+        var wz := float(z) * cell_size
+        for x in grid_size:
+            var wx := float(x) * cell_size
+            # the M1 formula, grid-64 normalised: identical inside the home box
+            var nx := float(x) / 64.0 - 0.5
+            var nz := float(z) / 64.0 - 0.5
+            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
+            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
+            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
+            # rolling hills, ramped in outside the home box (cells 64..112)
+            var m := maxf(smoothstep(64.0, 112.0, float(x)), smoothstep(64.0, 112.0, float(z)))
+            h += m * ((fn.get_noise_2d(wx, wz) * 0.5 + 0.5) * 4.6 + fn2.get_noise_2d(wx, wz) * 2.2)
+            raw_heights[z * grid_size + x] = h
+
+
 func _quantize_all() -> void:
     for i in heights.size():
         heights[i] = round(raw_heights[i] / voxel_step) * voxel_step
@@ -120,6 +166,8 @@ func _build_chunks() -> void:
             mat.cull_mode = BaseMaterial3D.CULL_DISABLED
             # per-vertex ground tinting (see _terrain_tint) multiplies the albedo
             mat.vertex_color_use_as_albedo = true
+            if ground_texture != null:
+                mat.albedo_texture = ground_texture   # fine world-space detail
             mi.material_override = mat
             add_child(mi)
             _chunk_meshes.append(mi)
@@ -212,6 +260,42 @@ func rut(from: Vector3, to: Vector3, radius: float, depth: float) -> void:
         deform(from.lerp(to, t), radius, depth)
 
 
+## Wear the grass down to bare dirt (0..1 per cell, circular falloff). Chunks
+## are re-queued only when a cell crosses a 0.2 visual step, so a slow trample
+## path recolours progressively without rebuilding every frame.
+func trample(world_pos: Vector3, radius: float, amount: float) -> void:
+    var cx := int(floor(world_pos.x / cell_size))
+    var cz := int(floor(world_pos.z / cell_size))
+    var r_cells := int(ceil(radius / cell_size))
+    var changed := false
+    for dz in range(-r_cells, r_cells + 1):
+        var z := cz + dz
+        if z < 0 or z >= grid_size:
+            continue
+        for dx in range(-r_cells, r_cells + 1):
+            var x := cx + dx
+            if x < 0 or x >= grid_size:
+                continue
+            var d := sqrt(float(dx * dx + dz * dz)) * cell_size
+            if d > radius:
+                continue
+            var falloff := 1.0 - d / radius
+            var gidx := z * grid_size + x
+            var old := trampled[gidx]
+            var nv := clampf(old + amount * falloff, 0.0, 1.0)
+            trampled[gidx] = nv
+            if int(old / 0.2) != int(nv / 0.2):
+                changed = true
+    if changed:
+        _mark_dirty_around(cx, cz, r_cells)
+
+
+func _trample_at_world(x: float, z: float) -> float:
+    var cx := clampi(int(floor(x / cell_size)), 0, grid_size - 1)
+    var cz := clampi(int(floor(z / cell_size)), 0, grid_size - 1)
+    return trampled[cz * grid_size + cx]
+
+
 ## Rain softens the ground (M1.6): ruts sink deeper (applied in deform()),
 ## traction drops (read by the tractor), and the ground turns a darker, wetter
 ## brown. Call with 0..1.
@@ -276,13 +360,15 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     var z0 := cz * chunk_size
     var n := chunk_size + 1
 
-    # --- vertices + normals + tint (global heights, so seams match) ---
+    # --- vertices + normals + tint + UVs (global heights, so seams match) ---
     var verts := PackedVector3Array()
     verts.resize(n * n)
     var norms := PackedVector3Array()
     norms.resize(n * n)
     var cols := PackedColorArray()
     cols.resize(n * n)
+    var uvs := PackedVector2Array()
+    uvs.resize(n * n)
     for vz in n:
         for vx in n:
             var gx := x0 + vx
@@ -293,12 +379,15 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var hz := _vertex_height(gx, mini(gz + 1, grid_size)) - _vertex_height(gx, maxi(gz - 1, 0))
             norms[vz * n + vx] = Vector3(-hx / (2.0 * cell_size), 1.0, -hz / (2.0 * cell_size)).normalized()
             cols[vz * n + vx] = _terrain_tint(float(gx) * cell_size, float(gz) * cell_size, h)
+            # world-space planar UVs so the ground detail texture tiles seamlessly
+            uvs[vz * n + vx] = Vector2(float(gx) * cell_size * 0.25, float(gz) * cell_size * 0.25)
 
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = verts
     arrays[Mesh.ARRAY_NORMAL] = norms
     arrays[Mesh.ARRAY_COLOR] = cols
+    arrays[Mesh.ARRAY_TEX_UV] = uvs
     arrays[Mesh.ARRAY_INDEX] = _chunk_indices[idx]
     var am := ArrayMesh.new()
     am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -435,6 +524,10 @@ func _terrain_tint(x: float, z: float, h: float) -> Color:
     var g := grass_a.lerp(grass_b, clampf(patch * 1.5, 0.0, 1.0))
     var dry_amt := clampf((h - 1.4) / 2.8, 0.0, 1.0) * 0.75
     var c := g.lerp(earth, dry_amt)
+    # trampled ground: grass worn to bare trodden earth under wheels/feet
+    var tr := _trample_at_world(x, z)
+    if tr > 0.0:
+        c = c.lerp(TRAMPLE_COLOR, clampf(tr * 1.15, 0.0, 0.9))
     var grain := sin(x * 6.7 + z * 3.1) * 0.03 + n3 * 0.02   # fine grain
     return Color(clampf(c.r + grain, 0, 1), clampf(c.g + grain, 0, 1),
             clampf(c.b + grain, 0, 1), 1.0)

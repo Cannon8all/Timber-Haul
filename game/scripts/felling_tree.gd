@@ -1,5 +1,6 @@
 class_name FellingTree
 extends Node3D
+const Tex := preload("res://scripts/textures.gd")
 ## Segmented rigid-body tree with hinge joints. Stands until "cut", then the
 ## base joint is released and a push impulse tips the chain over.
 ##
@@ -51,8 +52,9 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     var seg_mass := trunk_mass / float(segment_count)
     var prev: RigidBody3D = null
     var trunk_mat := StandardMaterial3D.new()
-    trunk_mat.albedo_color = Color(0.33, 0.22, 0.13)
+    trunk_mat.albedo_color = Color.WHITE
     trunk_mat.roughness = 1.0
+    trunk_mat.albedo_texture = Tex.bark()
     for i in segment_count:
         var body := RigidBody3D.new()
         body.collision_layer = 2   # trees don't collide with each other
@@ -102,6 +104,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     var canopy_mat := StandardMaterial3D.new()
     canopy_mat.albedo_color = Color(0.11, 0.32, 0.13)
     canopy_mat.roughness = 1.0
+    canopy_mat.albedo_texture = Tex.leaves()
     canopy.material_override = canopy_mat
     canopy.position = Vector3(0, segment_height * 0.9, 0)
     crown.add_child(canopy)

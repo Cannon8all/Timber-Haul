@@ -1,4 +1,5 @@
 extends Node3D
+const Tex := preload("res://scripts/textures.gd")
 ## M1 vertical-slice orchestrator: one hill, a stand of trees, the player,
 ## and the mill sell loop. (Tractor, missions and weather layer on later.)
 
@@ -10,6 +11,10 @@ var player: Player
 var camera: Camera3D
 var tractor: Tractor
 var trailer: Trailer
+
+## Driving (T key): the player hops into the tractor, tows the trailer and
+## wrecks the grass into a dirt trail wherever the wheels go.
+var driving := false
 
 ## M1.5 side missions
 var mission_winch: MissionWinch
@@ -25,7 +30,7 @@ var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
 var hud_label: Label
 signal money_changed(amount: int)
 
-@export var forest_tree_count := 520    ## cheap visual forest (MultiMesh)
+@export var forest_tree_count := 520    ## (legacy) kept for save-compat; scatter is density-driven now
 
 const MOUSE_SENS := 0.0025              ## radians per pixel of mouse motion
 var _camera_pitch := 0.0
@@ -42,6 +47,13 @@ const TREE_MASS := [60.0, 75.0, 45.0, 60.0, 45.0, 60.0]
 
 func _ready() -> void:
     terrain = VoxelTerrain.new()
+    # The big map: 512 cells @ 0.5 m = 256 m x 256 m (~64x the M1 area). The
+    # home 32 m box stays bit-identical to the M1 hill (tests/landmarks), the
+    # rest rolls into hills. Chunks grow to 16 so node count stays sane.
+    terrain.terrain_shape = "bigmap"
+    terrain.grid_size = 512
+    terrain.chunk_size = 16
+    terrain.ground_texture = Tex.ground()   # fine world-space ground detail
     add_child(terrain)
     _build_environment()
     _build_walls()
@@ -140,6 +152,53 @@ func _trailer_at_mill() -> bool:
     return abs(tp.x - mp.x) < 3.5 and abs(tp.z - mp.z) < 3.5
 
 
+## T — hop in / out of the tractor. While driving, WASD steers (the tractor
+## reads the input itself via `driver`), the player is lifted out of physics
+## so the rig never shoves them, and the camera becomes a chase cam.
+func _toggle_driving() -> void:
+    if tractor == null or player == null:
+        return
+    if not driving:
+        if player.global_position.distance_to(tractor.global_position) > 4.0:
+            return   # must be standing beside it
+        driving = true
+        tractor.driver = player
+        player.collision_layer = 0          # the rig must not shove the player
+        player.set_physics_process(false)
+        camera.get_parent().remove_child(camera)   # add_child won't reparent
+        tractor.add_child(camera)
+        camera.position = Vector3(0, 3.1, 6.4)
+        camera.rotation = Vector3(-0.18, 0, 0)
+        print("[game] got in the tractor — WASD to drive, T to step out")
+    else:
+        driving = false
+        tractor.driver = null
+        tractor.throttle = 0.0
+        tractor.steer_input = 0.0
+        tractor.engine_force = 0.0
+        tractor.brake = 3.0
+        var side := tractor.global_transform.basis.x * 2.7
+        player.global_position = tractor.global_position + side
+        player.global_position.y = terrain.height_at(player.global_position.x, player.global_position.z) + 0.2
+        player.collision_layer = 1
+        player.set_physics_process(true)
+        camera.get_parent().remove_child(camera)
+        player.add_child(camera)
+        camera.position = Vector3(0, 1.6, 0)
+        camera.rotation = Vector3(_camera_pitch, 0, 0)
+        print("[game] stepped out of the tractor")
+    _update_hud()
+
+
+## Rear-wheel ground contact: wear a dirt trail wherever the tractor drives.
+func _wheel_trample() -> void:
+    if terrain == null:
+        return
+    for i in [2, 3]:   # rear drive wheels
+        var w: VehicleWheel3D = tractor.wheels[i]
+        terrain.trample(w.global_position, 0.85, 0.5)
+
+
 func _physics_process(_delta: float) -> void:
     _update_trailer_follow(_delta)
     # Context actions live here (game knows about the trailer; the player
@@ -152,6 +211,13 @@ func _physics_process(_delta: float) -> void:
             player.drop_log()
         else:
             _try_unload_trailer()
+    # T — hop in / out of the tractor (only when standing beside it)
+    if InputMap.has_action("toggle_vehicle") and Input.is_action_just_pressed("toggle_vehicle") \
+            and player != null:
+        _toggle_driving()
+    # While driving, the rear wheels chew the ground into dirt ruts + trample.
+    if driving and tractor != null and tractor.speed_mps > 0.4:
+        _wheel_trample()
     # M1.5 mission interactions (winch hook + saw the blocked trunk)
     _update_mission_interactions()
     # Mill delivery: walk into the zone while carrying and the logs sell.
@@ -269,8 +335,9 @@ func _build_mill() -> void:
     mill.mesh = mbox
     mill.position = Vector3(mill_pos.x, h + 1.5, mill_pos.y + 5.0)
     var mill_mat := StandardMaterial3D.new()
-    mill_mat.albedo_color = Color(0.45, 0.32, 0.20)   # sawn timber walls
+    mill_mat.albedo_color = Color.WHITE   # sawn timber — plank texture carries colour
     mill_mat.roughness = 1.0
+    mill_mat.albedo_texture = Tex.planks()
     mill.material_override = mill_mat
     add_child(mill)
     var mill_roof := MeshInstance3D.new()
@@ -310,10 +377,10 @@ func _build_hud() -> void:
     layer.add_child(hud_label)
     # controls panel, bottom-left: the slice used to assume players knew this
     var help := Label.new()
-    help.text = ("WASD — walk      Mouse — look  (click window to capture, ESC or right-click to free)\n" \
-        + "Hold E at a tree — cut it; it falls where you face      F — pick up / load a log\n" \
-        + "Q — drop / unload      G — winch      F5 — save      F9 — load\n" \
-        + "Goal: cut timber, load the trailer, deliver to the mill ($25/log). Missions pay extra.")
+    help.text = ("WASD — walk / drive      Mouse — look  (click to capture, ESC or right-click to free)\n" \
+        + "Hold E at a tree — cut it      F — pick up / load a log      Q — drop / unload\n" \
+        + "T — get in / out of the tractor      G — winch      F5 — save      F9 — load\n" \
+        + "Goal: cut timber, load the trailer, drive it to the mill ($25/log). Missions pay extra.")
     help.anchor_left = 0.0
     help.anchor_top = 1.0
     help.anchor_right = 0.0
@@ -347,8 +414,9 @@ func _update_hud() -> void:
     if hud_label == null:
         return
     var trailer_n := trailer.loaded_logs.size() if trailer != null else 0
-    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill" % [
-        money, player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS]
+    var drive_tag := "   [DRIVING — T to exit]" if driving else ""
+    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill%s" % [
+        money, player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS, drive_tag]
 
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world
@@ -398,6 +466,7 @@ func _spawn_player() -> void:
 func _spawn_camera() -> void:
     camera = Camera3D.new()
     camera.position = Vector3(0, 1.6, 0)  # eye height, looks -Z (player facing)
+    camera.far = 4000.0                   # the 256 m map + 1 km backdrop rings
     player.add_child(camera)
 
 
@@ -409,8 +478,9 @@ func _build_shack() -> void:
     var sz := 32.0
     var h := terrain.height_at(sx, sz)
     var wood := StandardMaterial3D.new()
-    wood.albedo_color = Color(0.45, 0.33, 0.21)
+    wood.albedo_color = Color.WHITE
     wood.roughness = 1.0
+    wood.albedo_texture = Tex.planks()
     var body := MeshInstance3D.new()
     var bmesh := BoxMesh.new()
     bmesh.size = Vector3(3.0, 2.2, 3.0)
@@ -664,6 +734,8 @@ func _restore_logs(d: Dictionary) -> void:
 ## the camera, ESC/right-click frees it.
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventMouseMotion:
+        if driving:
+            return   # chase cam is fixed while driving; no free-look
         if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and player != null:
             player.look_yaw -= event.relative.x * MOUSE_SENS
             _camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENS, -1.15, 1.15)
@@ -688,14 +760,14 @@ func _build_environment() -> void:
     var sm := ProceduralSkyMaterial.new()
     sm.sky_top_color = Color(0.20, 0.44, 0.80)
     sm.sky_horizon_color = Color(0.72, 0.82, 0.90)
-    sm.ground_bottom_color = Color(0.28, 0.30, 0.24)
+    sm.ground_bottom_color = Color(0.45, 0.55, 0.56)
     sm.ground_horizon_color = Color(0.72, 0.82, 0.90)
     var sky := Sky.new()
     sky.sky_material = sm
     env.sky = sky
     env.background_mode = Environment.BG_SKY
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-    env.ambient_light_energy = 1.05
+    env.ambient_light_energy = 0.75
     # no fog: the map is only 32 m across and fog just washed it to haze
     env.fog_enabled = false
     env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
@@ -707,14 +779,14 @@ func _build_environment() -> void:
     sun.rotation_degrees = Vector3(-58.0, 25.0, 0.0)
     sun.light_color = Color(1.0, 0.93, 0.80)
     sun.shadow_enabled = true
-    sun.light_energy = 1.3
+    sun.light_energy = 1.2
     add_child(sun)
 
 
-## The visual forest: a deterministic MultiMesh scatter (two draw nodes total)
-## filling the hill around the 6 interactive FellingTrees. Exclusion zones keep
-## the landmarks (shack, mill yard, tractor, track, stand) clear. The forest is
-## scenery; the stand near spawn is what you cut.
+## The visual forest: a deterministic MultiMesh scatter filling the whole
+## 256 m map (thousands of trees, three draw nodes total). Placement is
+## grid-jittered (O(n), no pairwise spacing check) with a noise-driven density
+## so there are natural clearings and thickets. The home landmarks stay clear.
 func _spawn_forest() -> void:
     var rng := RandomNumberGenerator.new()
     rng.seed = 20261221        # deterministic — headless tests stay reproducible
@@ -727,34 +799,39 @@ func _spawn_forest() -> void:
     ]
     for s in TREE_SPOTS:
         keeps.append({"p": s, "r": 4.5})    # the interactive stand
+    var span := terrain.world_size()
+    var density := FastNoiseLite.new()
+    density.seed = 99
+    density.fractal_type = FastNoiseLite.FRACTAL_FBM
+    density.fractal_octaves = 2
+    density.frequency = 0.02          # patchy clearings / thickets across the map
+    var cell := 2.6                   # metres between candidate slots
     var spots: Array[Vector2] = []
-    var attempts := 0
-    while spots.size() < forest_tree_count and attempts < forest_tree_count * 150:
-        attempts += 1
-        var p := Vector2(rng.randf_range(1.5, 30.5), rng.randf_range(1.5, 30.5))
-        var blocked := false
-        for k in keeps:
-            if p.distance_to(k["p"]) < float(k["r"]):
-                blocked = true
-                break
-        if blocked:
-            continue
-        var too_close := false
-        for q in spots:
-            if p.distance_squared_to(q) < 0.72:    # ~0.85 m minimum spacing
-                too_close = true
-                break
-        if too_close:
-            continue
-        spots.append(p)
+    for gz in int(span / cell):
+        for gx in int(span / cell):
+            var px := float(gx) * cell + rng.randf_range(0.15, 0.85) * cell
+            var pz := float(gz) * cell + rng.randf_range(0.15, 0.85) * cell
+            if px < 1.5 or pz < 1.5 or px > span - 1.5 or pz > span - 1.5:
+                continue
+            var blocked := false
+            for k in keeps:
+                if Vector2(px, pz).distance_to(k["p"]) < float(k["r"]):
+                    blocked = true
+                    break
+            if blocked:
+                continue
+            if density.get_noise_2d(px, pz) < -0.22:
+                continue              # natural clearing
+            spots.append(Vector2(px, pz))
     # tall slim pines with a two-tier cone canopy (reference-art silhouette)
     var trunk_mesh := CylinderMesh.new()
     trunk_mesh.top_radius = 0.13
     trunk_mesh.bottom_radius = 0.24
     trunk_mesh.height = 5.0
     var trunk_mat := StandardMaterial3D.new()
-    trunk_mat.albedo_color = Color(0.32, 0.20, 0.12)
+    trunk_mat.albedo_color = Color.WHITE
     trunk_mat.roughness = 1.0
+    trunk_mat.albedo_texture = Tex.bark()
     var lower_mesh := CylinderMesh.new()
     lower_mesh.top_radius = 0.12
     lower_mesh.bottom_radius = 1.30
@@ -766,6 +843,7 @@ func _spawn_forest() -> void:
     var leaf_mat := StandardMaterial3D.new()
     leaf_mat.albedo_color = Color(0.11, 0.31, 0.13)
     leaf_mat.roughness = 1.0
+    leaf_mat.albedo_texture = Tex.leaves()
     var tm := MultiMesh.new()
     tm.mesh = trunk_mesh
     tm.transform_format = MultiMesh.TRANSFORM_3D
@@ -773,6 +851,7 @@ func _spawn_forest() -> void:
     var trunk_mm := MultiMeshInstance3D.new()
     trunk_mm.multimesh = tm
     trunk_mm.material_override = trunk_mat
+    trunk_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(trunk_mm)
     var lmm := MultiMesh.new()
     lmm.mesh = lower_mesh
@@ -782,6 +861,7 @@ func _spawn_forest() -> void:
     var lower_mm := MultiMeshInstance3D.new()
     lower_mm.multimesh = lmm
     lower_mm.material_override = leaf_mat
+    lower_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(lower_mm)
     var umm := MultiMesh.new()
     umm.mesh = upper_mesh
@@ -791,6 +871,7 @@ func _spawn_forest() -> void:
     var upper_mm := MultiMeshInstance3D.new()
     upper_mm.multimesh = umm
     upper_mm.material_override = leaf_mat
+    upper_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(upper_mm)
     for i in spots.size():
         var p: Vector2 = spots[i]
@@ -818,11 +899,11 @@ func _build_backdrop() -> void:
     _build_plain()
     var rng := RandomNumberGenerator.new()
     rng.seed = 777
-    var center := Vector2(16, 16)
+    var center := Vector2(128, 128)   # map centre — mountains ring the whole 256 m island
     var rings := [
-        {"r0": 72.0, "r1": 105.0, "n": 26, "h0": 12.0, "h1": 30.0, "col": Color(0.17, 0.31, 0.20)},
-        {"r0": 112.0, "r1": 155.0, "n": 30, "h0": 22.0, "h1": 52.0, "col": Color(0.33, 0.47, 0.48)},
-        {"r0": 165.0, "r1": 220.0, "n": 34, "h0": 34.0, "h1": 78.0, "col": Color(0.52, 0.63, 0.68)},
+        {"r0": 215.0, "r1": 295.0, "n": 30, "h0": 14.0, "h1": 34.0, "col": Color(0.16, 0.30, 0.19)},
+        {"r0": 315.0, "r1": 425.0, "n": 34, "h0": 26.0, "h1": 60.0, "col": Color(0.26, 0.42, 0.44)},
+        {"r0": 445.0, "r1": 600.0, "n": 38, "h0": 40.0, "h1": 90.0, "col": Color(0.44, 0.56, 0.62)},
     ]
     for ring in rings:
         var mat := StandardMaterial3D.new()
@@ -860,20 +941,20 @@ const PLAIN_Y := -2.4          ## the surrounding plain's height (under island r
 ## The endless plain: concentric vertex-coloured rings, grass green at the
 ## island fading to haze blue at the horizon. One static mesh, ~800 verts.
 func _build_plain() -> void:
-    var segs := 96
-    # full disc (starts just off-centre): the plain passes UNDER the island,
+    var segs := 112
+    # full disc under the whole island: the plain passes UNDER the 256 m map,
     # which reads as a plateau with dirt cliffs; no moat gap at the rim
-    var radii: Array[float] = [0.5, 8.0, 16.0, 22.0, 34.0, 52.0, 80.0, 120.0, 175.0, 250.0, 360.0]
+    var radii: Array[float] = [0.5, 30.0, 80.0, 140.0, 200.0, 280.0, 380.0, 500.0, 640.0]
     var near_col := Color(0.26, 0.44, 0.14)
     var far_col := Color(0.24, 0.38, 0.42)   # clearly land against the sky
-    var center := Vector2(16, 16)
+    var center := Vector2(128, 128)
     var verts := PackedVector3Array()
     var norms := PackedVector3Array()
     var cols := PackedColorArray()
     var idx := PackedInt32Array()
     for r in radii.size():
         var rad := radii[r]
-        var t := smoothstep(30.0, 220.0, rad)
+        var t := smoothstep(30.0, 420.0, rad)
         var c := near_col.lerp(far_col, t)
         for s in segs:
             var ang := TAU * float(s) / float(segs)

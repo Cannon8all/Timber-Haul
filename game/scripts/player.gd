@@ -192,7 +192,7 @@ func _ensure_actions() -> void:
         "move_left": KEY_A, "move_right": KEY_D, "cut": KEY_E,
         "pickup_log": KEY_F, "drop_log": KEY_Q,
         "save_game": KEY_F5, "load_game": KEY_F9,
-        "winch": KEY_G,
+        "winch": KEY_G, "toggle_vehicle": KEY_T,
     }
     for action: String in defs:
         InputMap.add_action(action)

@@ -38,16 +38,7 @@ func _ready() -> void:
     chassis.shape = box
     chassis.position = Vector3(0, 0.55, 0)
     add_child(chassis)
-    var mesh := MeshInstance3D.new()  # body visual — weathered farm red
-    var mbox := BoxMesh.new()
-    mbox.size = Vector3(1.6, 0.7, 2.6)
-    mesh.mesh = mbox
-    mesh.position = Vector3(0, 0.55, 0)
-    var body_mat := StandardMaterial3D.new()
-    body_mat.albedo_color = Color(0.52, 0.14, 0.11)
-    body_mat.roughness = 0.9
-    mesh.material_override = body_mat
-    add_child(mesh)
+    _build_model()
     for i in 4:
         var w := VehicleWheel3D.new()
         # 0.45 m measured BEST on the 0.5 m voxel terrain (21 m covered vs
@@ -62,7 +53,91 @@ func _ready() -> void:
         var wz := -1.0 if i < 2 else 1.0
         w.position = Vector3(wx, 0.0, wz)
         add_child(w)
+        _add_wheel_visual(w, i >= 2)        # tyres ride the suspension
         wheels.append(w)
+
+
+## Chunky stylised tractor (reference-art look): saturated yellow bodywork,
+## dark cab frame, exhaust stack, and real tyre meshes on every wheel so it
+## stops reading as a floating box. Physics is unchanged (same chassis box).
+func _build_model() -> void:
+    var paint := StandardMaterial3D.new()
+    paint.albedo_color = Color(0.87, 0.62, 0.09)   # harvest yellow
+    paint.roughness = 0.55
+    var dark := StandardMaterial3D.new()
+    dark.albedo_color = Color(0.16, 0.15, 0.15)
+    dark.roughness = 0.9
+    var steel := StandardMaterial3D.new()
+    steel.albedo_color = Color(0.42, 0.42, 0.44)
+    steel.roughness = 0.5
+
+    # main body + hood
+    _box(Vector3(1.45, 0.52, 2.30), Vector3(0, 0.80, 0.10), paint)
+    _box(Vector3(1.05, 0.44, 1.05), Vector3(0, 1.00, -0.72), paint)
+    # grille + bumper
+    _box(Vector3(0.92, 0.30, 0.10), Vector3(0, 0.92, -1.28), dark)
+    _box(Vector3(1.30, 0.16, 0.14), Vector3(0, 0.52, -1.30), steel)
+    # open cab: four posts + roof + seat
+    for sx in [-0.62, 0.62]:
+        for sz in [-0.05, 0.80]:
+            _box(Vector3(0.07, 0.88, 0.07), Vector3(sx, 1.48, sz), dark)
+    _box(Vector3(1.42, 0.07, 1.05), Vector3(0, 1.94, 0.37), dark)
+    _box(Vector3(0.52, 0.30, 0.42), Vector3(0, 1.20, 0.48), dark)
+    # exhaust stack with a small cap
+    var ex := MeshInstance3D.new()
+    var ecyl := CylinderMesh.new()
+    ecyl.top_radius = 0.055
+    ecyl.bottom_radius = 0.07
+    ecyl.height = 0.78
+    ex.mesh = ecyl
+    ex.position = Vector3(0.40, 1.42, -0.55)
+    ex.material_override = dark
+    add_child(ex)
+    # rear fenders over the drive wheels
+    for sx in [-0.85, 0.85]:
+        _box(Vector3(0.36, 0.10, 0.95), Vector3(sx, 1.06, 1.0), paint)
+
+
+func _box(size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> void:
+    var mi := MeshInstance3D.new()
+    var bm := BoxMesh.new()
+    bm.size = size
+    mi.mesh = bm
+    mi.position = pos
+    mi.material_override = mat
+    add_child(mi)
+
+
+## Tyre + hub cylinder parented to the VehicleWheel3D so it follows the
+## suspension travel like a real wheel.
+func _add_wheel_visual(w: VehicleWheel3D, rear: bool) -> void:
+    var width := 0.42 if rear else 0.30
+    var tyre := MeshInstance3D.new()
+    var tc := CylinderMesh.new()
+    tc.top_radius = 0.45
+    tc.bottom_radius = 0.45
+    tc.height = width
+    tc.radial_segments = 12
+    tyre.mesh = tc
+    tyre.rotation_degrees = Vector3(0, 0, 90)   # axle along X
+    var tyre_mat := StandardMaterial3D.new()
+    tyre_mat.albedo_color = Color(0.11, 0.10, 0.10)
+    tyre_mat.roughness = 1.0
+    tyre.material_override = tyre_mat
+    w.add_child(tyre)
+    var hub := MeshInstance3D.new()
+    var hc := CylinderMesh.new()
+    hc.top_radius = 0.20
+    hc.bottom_radius = 0.20
+    hc.height = width + 0.03
+    hc.radial_segments = 10
+    hub.mesh = hc
+    hub.rotation_degrees = Vector3(0, 0, 90)
+    var hub_mat := StandardMaterial3D.new()
+    hub_mat.albedo_color = Color(0.80, 0.58, 0.12)
+    hub_mat.roughness = 0.6
+    hub.material_override = hub_mat
+    w.add_child(hub)
 
 
 func _physics_process(_delta: float) -> void:

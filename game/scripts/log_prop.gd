@@ -1,5 +1,6 @@
 class_name LogProp
 extends RigidBody3D
+const Tex := preload("res://scripts/textures.gd")
 ## A bucked log — the deliverable unit of the economy. Felled trees yield
 ## these; the player carries them (up to MAX_CARRY) to the mill and sells.
 
@@ -29,6 +30,7 @@ func _ready() -> void:
     var log_mat := StandardMaterial3D.new()
     log_mat.albedo_color = Color(0.45, 0.30, 0.16)
     log_mat.roughness = 1.0
+    log_mat.albedo_texture = Tex.bark()
     mesh.material_override = log_mat
     add_child(mesh)
     add_to_group("logs")
