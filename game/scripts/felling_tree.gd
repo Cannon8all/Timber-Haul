@@ -6,7 +6,7 @@ extends Node3D
 ## Spike scope: validates hinge-chain felling physics, impact with terrain,
 ## and numerical stability (no explosions / NaN jitter).
 
-signal felled
+signal felled(tree: FellingTree)
 
 @export var segment_count: int = 7
 @export var segment_height: float = 1.1
@@ -190,7 +190,7 @@ func update_fell_check() -> bool:
         if moved > segment_count * segment_height * 0.45:
             fell = true
             cut_elapsed_s = float(Time.get_ticks_msec()) / 1000.0 - _cut_time_s
-            felled.emit()
+            felled.emit(self)
     return fell
 
 

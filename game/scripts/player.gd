@@ -18,8 +18,13 @@ var cutting := false
 var cut_progress := 0.0                 ## 0..1 toward felling the current target
 var cut_target: FellingTree = null
 
+const MAX_CARRY := 3                    ## logs hauled at once (upgrade path later)
+var carried_logs: Array = []            ## LogProp nodes currently carried
+var carry_point: Node3D = null          ## attachment point in front of the player
+
 signal tree_cut(tree: FellingTree)
 signal cut_progress_changed(progress: float)
+signal logs_changed(count: int)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
@@ -35,6 +40,11 @@ func _ready() -> void:
     col.position = Vector3(0, 0.85, 0)
     add_child(col)
     collision_mask = 1  # terrain only; standing trees are not obstacles yet
+    # log carry point: in front of the player, chest height
+    carry_point = Node3D.new()
+    carry_point.name = "CarryPoint"
+    carry_point.position = Vector3(0, 1.1, -0.9)
+    add_child(carry_point)
 
 
 ## Horizontal facing direction (what the saw points at, what fells the tree).
@@ -61,6 +71,15 @@ func _physics_process(delta: float) -> void:
     rotation.y = look_yaw
     move_and_slide()
     _update_cut(delta)
+    if InputMap.has_action("pickup_log") and Input.is_action_just_pressed("pickup_log"):
+        try_pickup_log()
+    if InputMap.has_action("drop_log") and Input.is_action_just_pressed("drop_log"):
+        drop_log()
+    # carried logs ride the carry point (frozen bodies don't reliably follow
+    # a moved parent, so pin them explicitly every tick)
+    for log in carried_logs:
+        if is_instance_valid(log):
+            log.global_position = carry_point.global_position
 
 
 func _update_cut(delta: float) -> void:
@@ -111,6 +130,54 @@ func _find_tree_ahead() -> FellingTree:
     return null
 
 
+## Pick up the nearest log in front (within 2.5 m, roughly in the facing
+## direction). Returns true if a log was picked up.
+func try_pickup_log() -> bool:
+    if carried_logs.size() >= MAX_CARRY:
+        return false
+    var best: LogProp = null
+    var best_score := 0.35  # minimum alignment with facing
+    for n in get_tree().get_nodes_in_group("logs"):
+        var log := n as LogProp
+        if log == null or not is_instance_valid(log) or log.carrier != null:
+            continue
+        var to_log := log.global_position - global_position
+        to_log.y = 0.0
+        if to_log.length() > 2.5:
+            continue
+        var score := to_log.normalized().dot(facing())
+        if score > best_score:
+            best_score = score
+            best = log
+    if best == null:
+        return false
+    var gp := get_parent()
+    gp.remove_child(best)
+    carry_point.add_child(best)
+    best.transform = Transform3D.IDENTITY
+    best.freeze = true
+    best.carrier = self
+    carried_logs.append(best)
+    logs_changed.emit(carried_logs.size())
+    return true
+
+
+## Drop the most recently picked-up log in front of the player.
+func drop_log() -> bool:
+    if carried_logs.is_empty():
+        return false
+    var log: LogProp = carried_logs.pop_back()
+    var gp := get_parent()
+    carry_point.remove_child(log)
+    gp.add_child(log)
+    var drop_pos := global_position + facing() * 1.5
+    log.global_position = Vector3(drop_pos.x, global_position.y + 0.5, drop_pos.z)
+    log.freeze = false
+    log.carrier = null
+    logs_changed.emit(carried_logs.size())
+    return true
+
+
 func _keyboard_input() -> Vector2:
     if not InputMap.has_action("move_forward"):
         return Vector2.ZERO
@@ -123,6 +190,7 @@ func _ensure_actions() -> void:
     var defs := {
         "move_forward": KEY_W, "move_back": KEY_S,
         "move_left": KEY_A, "move_right": KEY_D, "cut": KEY_E,
+        "pickup_log": KEY_F, "drop_log": KEY_Q,
     }
     for action: String in defs:
         InputMap.add_action(action)

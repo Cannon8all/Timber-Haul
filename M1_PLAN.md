@@ -21,7 +21,7 @@ tree falls **in the direction the player faces** (M0 rule, F5).
   `tree.fell == true`, crown displacement dot ≥ 0.7 vs facing; player can
   still move after (no softlock); terrain under player holds (no fall-through).
 
-### M1.2 — Mill sell loop + HUD
+### M1.2 — Mill sell loop + HUD  ✅ VERIFIED (headless PASS)
 Felled tree yields log props; player picks up, carries, delivers to mill.
 - Log props (RigidBody cylinders), grab/carry/drop with E.
 - Mill zone (Area3D) at valley floor by water: logs delivered → money.

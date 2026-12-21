@@ -1,6 +1,6 @@
 extends Node3D
-## M1 vertical-slice orchestrator: one hill, a stand of trees, the player.
-## (Mill, HUD, tractor, missions and weather layer on in later increments.)
+## M1 vertical-slice orchestrator: one hill, a stand of trees, the player,
+## and the mill sell loop. (Tractor, missions and weather layer on later.)
 
 @export var tree_count := 6
 
@@ -8,6 +8,15 @@ var terrain: VoxelTerrain
 var trees: Array[FellingTree] = []
 var player: Player
 var camera: Camera3D
+
+## Economy
+const LOG_VALUE := 25                   ## $ per log delivered to the mill
+var money := 0
+var logs: Array[LogProp] = []           ## world logs (carried ones stay here too)
+var mill_zone: Area3D
+var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
+var hud_label: Label
+signal money_changed(amount: int)
 
 ## Deterministic stand positions (world meters, 32x32 hill) — same ground the
 ## M0 benchmark proved out, plus one more so the slice has a few extra trees.
@@ -26,6 +35,93 @@ func _ready() -> void:
     _spawn_trees()
     _spawn_player()
     _spawn_camera()
+    _build_mill()
+    _build_hud()
+    for t in trees:
+        t.felled.connect(_on_tree_felled)
+
+
+func _physics_process(_delta: float) -> void:
+    # Mill delivery: walk into the zone while carrying and the logs sell.
+    if player != null and mill_zone != null \
+            and not player.carried_logs.is_empty() \
+            and mill_zone.overlaps_body(player):
+        _deliver_carried()
+
+
+## A felled tree yields 2-3 logs scattered along its fall direction.
+func _on_tree_felled(tree: FellingTree) -> void:
+    var dir := Vector3.ZERO
+    if tree.bodies.size() > 0:
+        dir = tree.bodies[tree.bodies.size() - 1].global_position - tree.global_position
+        dir.y = 0.0
+    if dir.length_squared() < 0.01:
+        dir = Vector3.FORWARD
+    dir = dir.normalized()
+    var n := 2 + randi() % 2
+    for i in n:
+        var log := LogProp.new()
+        log.value = LOG_VALUE
+        add_child(log)
+        var along := 1.5 + float(i) * 1.3
+        var lateral := randf_range(-0.7, 0.7)
+        var p := tree.global_position + dir * along + Vector3(-dir.z, 0, dir.x) * lateral
+        p.y = terrain.height_at(p.x, p.z) + 0.35
+        log.global_position = p
+        logs.append(log)
+
+
+func _build_mill() -> void:
+    var h := terrain.height_at(mill_pos.x, mill_pos.y)
+    mill_zone = Area3D.new()
+    mill_zone.collision_mask = 1  # spots the player (layer 1)
+    mill_zone.position = Vector3(mill_pos.x, h + 1.5, mill_pos.y)
+    var col := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(7, 4, 7)
+    col.shape = box
+    mill_zone.add_child(col)
+    add_child(mill_zone)
+    var mill := MeshInstance3D.new()  # placeholder building beside the zone
+    var mbox := BoxMesh.new()
+    mbox.size = Vector3(4, 3, 4)
+    mill.mesh = mbox
+    mill.position = Vector3(mill_pos.x, h + 1.5, mill_pos.y + 5.0)
+    add_child(mill)
+
+
+func _deliver_carried() -> void:
+    var delivered := player.carried_logs.size()
+    if delivered == 0:
+        return
+    var total := 0
+    for log in player.carried_logs:
+        if is_instance_valid(log):
+            total += log.value
+            log.queue_free()  # removes it from the carry point too
+    player.carried_logs.clear()
+    player.logs_changed.emit(0)
+    money += total
+    money_changed.emit(money)
+    print("[game] delivered %d log(s) for $%d — balance $%d" % [delivered, total, money])
+
+
+func _build_hud() -> void:
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    hud_label = Label.new()
+    hud_label.position = Vector2(12, 10)
+    layer.add_child(hud_label)
+    money_changed.connect(func(_a: int) -> void: _update_hud())
+    player.logs_changed.connect(func(_c: int) -> void: _update_hud())
+    _update_hud()
+
+
+func _update_hud() -> void:
+    if hud_label == null:
+        return
+    hud_label.text = "Money: $%d   Carried: %d/%d   [E] cut  [F] pick up  [Q] drop   Mill: walk in to sell" % [
+        money, player.carried_logs.size(), Player.MAX_CARRY]
 
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world
