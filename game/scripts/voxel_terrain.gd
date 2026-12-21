@@ -1,0 +1,289 @@
+class_name VoxelTerrain
+extends Node3D
+## Heightfield voxel terrain with deformation + CHUNKED mesh/collision rebuild.
+##
+## The grid is split into fixed chunks; only chunks whose quantized heights
+## actually changed are rebuilt. This keeps per-rebuild cost small enough for
+## GDScript (a full-grid rebuild costs ~20ms and hitches; a chunk rebuild is
+## ~0.2ms). All rebuilds are timed and counted for the benchmark harness.
+
+signal mesh_rebuilt(rebuild_us: int, deform_count: int)
+
+@export var grid_size: int = 64          ## cells per side (64 @ 0.5m = 32m x 32m)
+@export var cell_size: float = 0.5       ## meters per cell
+@export var voxel_step: float = 0.25     ## height quantization (voxel look)
+@export var chunk_size: int = 8          ## cells per chunk side
+@export var min_height: float = -3.0
+@export var max_rebuilds_per_frame: int = 12  ## hitch guard
+
+var heights: PackedFloat32Array          ## quantized column heights, idx = z*grid_size+x
+var raw_heights: PackedFloat32Array      ## unquantized accumulation buffer (ruts sink gradually)
+
+# --- instrumentation (read by benchmark.gd) ---
+var rebuild_count: int = 0
+var rebuild_time_total_us: int = 0
+var rebuild_time_max_us: int = 0
+var deform_count: int = 0
+var last_rebuild_us: int = 0
+
+var chunks_x := 0
+var chunks_z := 0
+var _chunk_meshes: Array = []            ## MeshInstance3D per chunk
+var _chunk_bodies: Array = []            ## StaticBody3D per chunk
+var _chunk_dirty: Array = []             ## bool per chunk
+var _chunk_indices: Dictionary = {}      ## cached static index arrays per chunk
+
+var _deform_queue: Array = []            ## (chunk_x, chunk_z) pairs pending rebuild
+
+
+func _ready() -> void:
+    chunks_x = grid_size / chunk_size
+    chunks_z = grid_size / chunk_size
+    heights = PackedFloat32Array()
+    heights.resize(grid_size * grid_size)
+    raw_heights = PackedFloat32Array()
+    raw_heights.resize(grid_size * grid_size)
+    _generate_hills()
+    _quantize_all()
+    _build_chunks()
+    _rebuild_all()
+
+
+func _generate_hills() -> void:
+    for z in grid_size:
+        for x in grid_size:
+            var nx := float(x) / float(grid_size) - 0.5
+            var nz := float(z) / float(grid_size) - 0.5
+            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
+            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
+            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
+            raw_heights[z * grid_size + x] = h
+
+
+func _quantize_all() -> void:
+    for i in heights.size():
+        heights[i] = round(raw_heights[i] / voxel_step) * voxel_step
+
+
+func _build_chunks() -> void:
+    _chunk_meshes.clear()
+    _chunk_bodies.clear()
+    _chunk_dirty.clear()
+    _chunk_indices.clear()
+    for cz in chunks_z:
+        for cx in chunks_x:
+            var idx := cz * chunks_x + cx
+            var mi := MeshInstance3D.new()
+            mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            var mat := StandardMaterial3D.new()
+            mat.albedo_color = Color(0.42, 0.33, 0.22)
+            mat.roughness = 1.0
+            mi.material_override = mat
+            add_child(mi)
+            _chunk_meshes.append(mi)
+
+            var body := StaticBody3D.new()
+            body.collision_layer = 1
+            body.collision_mask = 1
+            var cs := CollisionShape3D.new()
+            body.add_child(cs)
+            add_child(body)
+            _chunk_bodies.append(body)
+            _chunk_dirty.append(false)
+            _chunk_indices[idx] = _make_chunk_indices()
+
+
+## Static triangle indices for one chunk (never changes).
+func _make_chunk_indices() -> PackedInt32Array:
+    var n := chunk_size + 1
+    var idx_arr := PackedInt32Array()
+    idx_arr.resize(chunk_size * chunk_size * 6)
+    var p := 0
+    for z in chunk_size:
+        for x in chunk_size:
+            var a := z * n + x
+            var b := a + 1
+            var c := a + n
+            var d := c + 1
+            idx_arr[p] = a
+            idx_arr[p + 1] = c
+            idx_arr[p + 2] = b
+            idx_arr[p + 3] = b
+            idx_arr[p + 4] = c
+            idx_arr[p + 5] = d
+            p += 6
+    return idx_arr
+
+
+func _process(_delta: float) -> void:
+    if _deform_queue.is_empty():
+        return
+    var budget := maxi(1, max_rebuilds_per_frame)
+    while not _deform_queue.is_empty() and budget > 0:
+        var entry: Array = _deform_queue.pop_front()
+        _rebuild_chunk(entry[0], entry[1])
+        budget -= 1
+
+
+## Lower terrain in a circular falloff around a world-space point.
+## Accumulates in raw_heights; only marks chunks dirty when the QUANTIZED
+## height actually changes (thin ruts don't trigger rebuilds).
+func deform(world_pos: Vector3, radius: float, depth: float) -> bool:
+    deform_count += 1
+    var cx := int(floor(world_pos.x / cell_size))
+    var cz := int(floor(world_pos.z / cell_size))
+    var r_cells := int(ceil(radius / cell_size))
+    var changed := false
+    for dz in range(-r_cells, r_cells + 1):
+        var z := cz + dz
+        if z < 0 or z >= grid_size:
+            continue
+        for dx in range(-r_cells, r_cells + 1):
+            var x := cx + dx
+            if x < 0 or x >= grid_size:
+                continue
+            var d := sqrt(float(dx * dx + dz * dz)) * cell_size
+            if d > radius:
+                continue
+            var falloff := 1.0 - d / radius
+            var gidx := z * grid_size + x
+            var nh := raw_heights[gidx] - depth * falloff * falloff
+            raw_heights[gidx] = maxf(min_height, nh)
+            var q: float = round(raw_heights[gidx] / voxel_step) * voxel_step
+            if q != heights[gidx]:
+                heights[gidx] = q
+                changed = true
+    if changed:
+        _mark_dirty_around(cx, cz, r_cells)
+    return changed
+
+
+## Deform along a segment (wheel ruts).
+func rut(from: Vector3, to: Vector3, radius: float, depth: float) -> void:
+    var dist := from.distance_to(to)
+    var steps := maxi(1, int(ceil(dist / (cell_size * 0.5))))
+    for s in steps:
+        var t := float(s) / float(steps)
+        deform(from.lerp(to, t), radius, depth)
+
+
+func height_at(world_x: float, world_z: float) -> float:
+    var x := clampi(int(floor(world_x / cell_size)), 0, grid_size - 1)
+    var z := clampi(int(floor(world_z / cell_size)), 0, grid_size - 1)
+    return heights[z * grid_size + x]
+
+
+func world_size() -> float:
+    return float(grid_size) * cell_size
+
+
+func _mark_dirty_around(cx: int, cz: int, r_cells: int) -> void:
+    var x0 := clampi((cx - r_cells) / chunk_size, 0, chunks_x - 1)
+    var x1 := clampi((cx + r_cells) / chunk_size, 0, chunks_x - 1)
+    var z0 := clampi((cz - r_cells) / chunk_size, 0, chunks_z - 1)
+    var z1 := clampi((cz + r_cells) / chunk_size, 0, chunks_z - 1)
+    for z in range(z0, z1 + 1):
+        for x in range(x0, x1 + 1):
+            _queue_chunk(x, z)
+
+
+func _queue_chunk(x: int, z: int) -> void:
+    var idx := z * chunks_x + x
+    if _chunk_dirty[idx]:
+        return
+    _chunk_dirty[idx] = true
+    _deform_queue.append([x, z])
+
+
+func _rebuild_all() -> void:
+    for z in chunks_z:
+        for x in chunks_x:
+            _chunk_dirty[z * chunks_x + x] = true
+            _rebuild_chunk(x, z)
+
+
+func _rebuild_chunk(cx: int, cz: int) -> void:
+    var t0 := Time.get_ticks_usec()
+    var idx := cz * chunks_x + cx
+    if not _chunk_dirty[idx]:
+        return
+    _chunk_dirty[idx] = false
+
+    var x0 := cx * chunk_size
+    var z0 := cz * chunk_size
+    var n := chunk_size + 1
+
+    # --- vertices + normals (global heights, so seams match) ---
+    var verts := PackedVector3Array()
+    verts.resize(n * n)
+    var norms := PackedVector3Array()
+    norms.resize(n * n)
+    for vz in n:
+        for vx in n:
+            var gx := x0 + vx
+            var gz := z0 + vz
+            var h := _vertex_height(gx, gz)
+            verts[vz * n + vx] = Vector3(float(gx) * cell_size, h, float(gz) * cell_size)
+            var hx := _vertex_height(mini(gx + 1, grid_size), gz) - _vertex_height(maxi(gx - 1, 0), gz)
+            var hz := _vertex_height(gx, mini(gz + 1, grid_size)) - _vertex_height(gx, maxi(gz - 1, 0))
+            norms[vz * n + vx] = Vector3(-hx / (2.0 * cell_size), 1.0, -hz / (2.0 * cell_size)).normalized()
+
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = verts
+    arrays[Mesh.ARRAY_NORMAL] = norms
+    arrays[Mesh.ARRAY_INDEX] = _chunk_indices[idx]
+    var am := ArrayMesh.new()
+    am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    _chunk_meshes[idx].mesh = am
+
+    # --- collision (same cells, trimesh) ---
+    var faces := PackedVector3Array()
+    faces.resize(chunk_size * chunk_size * 6)
+    var p := 0
+    for z in chunk_size:
+        for x in chunk_size:
+            var gx := x0 + x
+            var gz := z0 + z
+            var p00 := Vector3(float(gx) * cell_size, _cell_height(gx, gz), float(gz) * cell_size)
+            var p10 := Vector3(float(gx + 1) * cell_size, _cell_height(gx + 1, gz), float(gz) * cell_size)
+            var p01 := Vector3(float(gx) * cell_size, _cell_height(gx, gz + 1), float(gz + 1) * cell_size)
+            var p11 := Vector3(float(gx + 1) * cell_size, _cell_height(gx + 1, gz + 1), float(gz + 1) * cell_size)
+            faces[p] = p00
+            faces[p + 1] = p01
+            faces[p + 2] = p10
+            faces[p + 3] = p10
+            faces[p + 4] = p01
+            faces[p + 5] = p11
+            p += 6
+    var shape := ConcavePolygonShape3D.new()
+    shape.set_faces(faces)
+    # CRITICAL: concave shapes are single-sided by default; accept both sides.
+    shape.set_backface_collision_enabled(true)
+    var body: StaticBody3D = _chunk_bodies[idx]
+    (body.get_child(0) as CollisionShape3D).shape = shape
+
+    var dt := Time.get_ticks_usec() - t0
+    rebuild_count += 1
+    rebuild_time_total_us += dt
+    last_rebuild_us = dt
+    if dt > rebuild_time_max_us:
+        rebuild_time_max_us = dt
+    mesh_rebuilt.emit(dt, deform_count)
+
+
+func _cell_height(x: int, z: int) -> float:
+    x = clampi(x, 0, grid_size - 1)
+    z = clampi(z, 0, grid_size - 1)
+    return heights[z * grid_size + x]
+
+
+func _vertex_height(x: int, z: int) -> float:
+    # average of the 4 cells touching this vertex for smoother shading
+    var x0 := clampi(x - 1, 0, grid_size - 1)
+    var z0 := clampi(z - 1, 0, grid_size - 1)
+    var x1 := clampi(x, 0, grid_size - 1)
+    var z1 := clampi(z, 0, grid_size - 1)
+    var h := (_cell_height(x0, z0) + _cell_height(x1, z0)
+            + _cell_height(x0, z1) + _cell_height(x1, z1))
+    return h * 0.25
