@@ -25,6 +25,11 @@ var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
 var hud_label: Label
 signal money_changed(amount: int)
 
+@export var forest_tree_count := 420    ## cheap visual forest (MultiMesh)
+
+const MOUSE_SENS := 0.0025              ## radians per pixel of mouse motion
+var _camera_pitch := 0.0
+
 ## Deterministic stand positions (world meters, 32x32 hill) — same ground the
 ## M0 benchmark proved out, plus one more so the slice has a few extra trees.
 const TREE_SPOTS := [
@@ -38,6 +43,7 @@ const TREE_MASS := [60.0, 75.0, 45.0, 60.0, 45.0, 60.0]
 func _ready() -> void:
     terrain = VoxelTerrain.new()
     add_child(terrain)
+    _build_environment()
     _build_walls()
     _spawn_trees()
     _spawn_player()
@@ -45,6 +51,7 @@ func _ready() -> void:
     _spawn_tractor_and_trailer()
     _build_mill()
     _build_shack()
+    _spawn_forest()
     _build_hud()
     _spawn_missions()
     for t in trees:
@@ -284,17 +291,48 @@ func _build_hud() -> void:
     add_child(layer)
     hud_label = Label.new()
     hud_label.position = Vector2(12, 10)
+    _style_hud_text(hud_label)
     layer.add_child(hud_label)
+    # controls panel, bottom-left: the slice used to assume players knew this
+    var help := Label.new()
+    help.text = ("WASD — walk      Mouse — look  (click window to capture, ESC or right-click to free)\n" \
+        + "Hold E at a tree — cut it; it falls where you face      F — pick up / load a log\n" \
+        + "Q — drop / unload      G — winch      F5 — save      F9 — load\n" \
+        + "Goal: cut timber, load the trailer, deliver to the mill ($25/log). Missions pay extra.")
+    help.anchor_left = 0.0
+    help.anchor_top = 1.0
+    help.anchor_right = 0.0
+    help.anchor_bottom = 1.0
+    help.offset_left = 12.0
+    help.offset_top = -110.0
+    help.offset_right = 760.0
+    help.offset_bottom = -12.0
+    _style_hud_text(help)
+    layer.add_child(help)
+    # crosshair so aiming at a trunk to cut it is obvious
+    var dot := ColorRect.new()
+    dot.color = Color(1, 1, 1, 0.85)
+    dot.size = Vector2(4, 4)
+    var vs := get_viewport().get_visible_rect().size
+    dot.position = vs / 2.0 - Vector2(2, 2)
+    layer.add_child(dot)
     money_changed.connect(func(_a: int) -> void: _update_hud())
     player.logs_changed.connect(func(_c: int) -> void: _update_hud())
     _update_hud()
+
+
+func _style_hud_text(label: Label) -> void:
+    label.add_theme_color_override("font_color", Color(1, 1, 1, 0.96))
+    label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+    label.add_theme_constant_override("outline_size", 6)
+    label.add_theme_font_size_override("font_size", 15)
 
 
 func _update_hud() -> void:
     if hud_label == null:
         return
     var trailer_n := trailer.loaded_logs.size() if trailer != null else 0
-    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d   [E] cut  [F] pick up/load  [Q] drop/unload   Mill: drive/walk in to sell" % [
+    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill" % [
         money, player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS]
 
 
@@ -605,10 +643,127 @@ func _restore_logs(d: Dictionary) -> void:
         logs.append(log)
 
 
-## Save/load hotkeys (F5 / F9). The game owns persistent state, so these
-## live here rather than on the player.
+## Mouse look + save/load hotkeys. The player has no yaw control of its own
+## (tests and save data set look_yaw directly), so the game owns mouse input:
+## click captures the pointer, mouse motion turns the player (yaw) and pitches
+## the camera, ESC/right-click frees it.
 func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventMouseMotion:
+        if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and player != null:
+            player.look_yaw -= event.relative.x * MOUSE_SENS
+            _camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENS, -1.15, 1.15)
+            if camera != null:
+                camera.rotation.x = _camera_pitch
+    elif event is InputEventMouseButton and event.pressed:
+        if event.button_index == MOUSE_BUTTON_LEFT:
+            Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+        elif event.button_index == MOUSE_BUTTON_RIGHT:
+            Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     if event.is_action_pressed("save_game"):
         save_game()
     elif event.is_action_pressed("load_game"):
         load_game()
+
+
+## Sky, sun and light haze — the slice rendered with no environment and no
+## light of its own, which made the 3D hill read as flat.
+func _build_environment() -> void:
+    var we := WorldEnvironment.new()
+    var env := Environment.new()
+    var sm := ProceduralSkyMaterial.new()
+    sm.sky_top_color = Color(0.30, 0.52, 0.86)
+    sm.sky_horizon_color = Color(0.72, 0.80, 0.92)
+    sm.ground_bottom_color = Color(0.24, 0.27, 0.23)
+    sm.ground_horizon_color = Color(0.72, 0.80, 0.92)
+    var sky := Sky.new()
+    sky.sky_material = sm
+    env.sky = sky
+    env.background_mode = Environment.BG_SKY
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.ambient_light_energy = 1.1
+    env.fog_enabled = true
+    env.fog_light_color = Color(0.74, 0.81, 0.90)
+    env.fog_density = 0.006
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    we.environment = env
+    add_child(we)
+    var sun := DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
+    sun.shadow_enabled = true
+    sun.light_energy = 1.15
+    add_child(sun)
+
+
+## The visual forest: a deterministic MultiMesh scatter (two draw nodes total)
+## filling the hill around the 6 interactive FellingTrees. Exclusion zones keep
+## the landmarks (shack, mill yard, tractor, track, stand) clear. The forest is
+## scenery; the stand near spawn is what you cut.
+func _spawn_forest() -> void:
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 20261221        # deterministic — headless tests stay reproducible
+    var keeps := [
+        {"p": Vector2(16, 29), "r": 6.0},   # player spawn + path north
+        {"p": Vector2(16, 32), "r": 5.0},   # shack
+        {"p": Vector2(22, 29), "r": 4.0},   # tractor
+        {"p": mill_pos, "r": 7.0},          # mill yard
+        {"p": Vector2(21, 22), "r": 5.0},   # clear-the-track mission
+    ]
+    for s in TREE_SPOTS:
+        keeps.append({"p": s, "r": 4.5})    # the interactive stand
+    var spots: Array[Vector2] = []
+    var attempts := 0
+    while spots.size() < forest_tree_count and attempts < forest_tree_count * 60:
+        attempts += 1
+        var p := Vector2(rng.randf_range(1.5, 30.5), rng.randf_range(1.5, 30.5))
+        var blocked := false
+        for k in keeps:
+            if p.distance_to(k["p"]) < float(k["r"]):
+                blocked = true
+                break
+        if blocked:
+            continue
+        var too_close := false
+        for q in spots:
+            if p.distance_squared_to(q) < 1.21:    # ~1.1 m minimum spacing
+                too_close = true
+                break
+        if too_close:
+            continue
+        spots.append(p)
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.16
+    trunk_mesh.bottom_radius = 0.28
+    trunk_mesh.height = 3.0
+    var trunk_mat := StandardMaterial3D.new()
+    trunk_mat.albedo_color = Color(0.36, 0.25, 0.15)
+    trunk_mat.roughness = 1.0
+    var leaf_mesh := CylinderMesh.new()
+    leaf_mesh.top_radius = 0.03
+    leaf_mesh.bottom_radius = 1.35
+    leaf_mesh.height = 3.6
+    var leaf_mat := StandardMaterial3D.new()
+    leaf_mat.albedo_color = Color(0.17, 0.38, 0.17)
+    leaf_mat.roughness = 1.0
+    var trunk_mm := MultiMeshInstance3D.new()
+    var tm := MultiMesh.new()
+    tm.transform_format = MultiMesh.TRANSFORM_3D
+    tm.instance_count = spots.size()
+    trunk_mm.multimesh = tm
+    trunk_mm.mesh = trunk_mesh
+    trunk_mm.material_override = trunk_mat
+    add_child(trunk_mm)
+    var leaf_mm := MultiMeshInstance3D.new()
+    var lm := MultiMesh.new()
+    lm.transform_format = MultiMesh.TRANSFORM_3D
+    lm.instance_count = spots.size()
+    leaf_mm.multimesh = lm
+    leaf_mm.mesh = leaf_mesh
+    leaf_mm.material_override = leaf_mat
+    add_child(leaf_mm)
+    for i in spots.size():
+        var p: Vector2 = spots[i]
+        var s := 0.7 + float(i * 37 % 100) / 100.0 * 0.8    # per-tree scale 0.7..1.5
+        var b := Basis(Vector3.UP, float(i * 53 % 360) * TAU / 360.0)
+        var y := terrain.height_at(p.x, p.y)
+        tm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 1.5 * s, p.y)))
+        lm.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 4.6 * s, p.y)))
