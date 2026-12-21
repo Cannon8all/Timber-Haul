@@ -10,6 +10,7 @@ extends Node3D
 signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 
 @export var grid_size: int = 64          ## cells per side (64 @ 0.5m = 32m x 32m)
+@export var terrain_shape := "hill"      ## "hill" (M1 slice) or "valley" (M2 river valley)
 @export var cell_size: float = 0.5       ## meters per cell
 @export var voxel_step: float = 0.25     ## height quantization (voxel look)
 @export var chunk_size: int = 8          ## cells per chunk side
@@ -50,7 +51,10 @@ func _ready() -> void:
     heights.resize(grid_size * grid_size)
     raw_heights = PackedFloat32Array()
     raw_heights.resize(grid_size * grid_size)
-    _generate_hills()
+    if terrain_shape == "valley":
+        _generate_valley()
+    else:
+        _generate_hills()
     _quantize_all()
     _build_chunks()
     _rebuild_all()
@@ -64,6 +68,27 @@ func _generate_hills() -> void:
             var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
             h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
             h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
+            raw_heights[z * grid_size + x] = h
+
+
+## M2.1 — a river valley: a meandering low channel (the river) with valley
+## walls rising on both sides, plus gentle rolling hills. Used when
+## terrain_shape == "valley". The channel stays well below the walls so it
+## can hold water and reads clearly from above.
+func _generate_valley() -> void:
+    var gs := float(grid_size)
+    var half := gs * 0.5
+    for z in grid_size:
+        for x in grid_size:
+            # river centreline meanders across the world (along X)
+            var rz := half + sin(float(x) * 0.12) * (gs * 0.12)
+            var d := absf(float(z) - rz)               # distance from the river (cells)
+            # valley cross-section: low channel -> walls rising with distance
+            var t := clampf(d / (gs * 0.45), 0.0, 1.0)
+            var h := 0.4 + 5.5 * t * t
+            # gentle rolling hills for a natural look
+            h += 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
+            h += 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
             raw_heights[z * grid_size + x] = h
 
 
