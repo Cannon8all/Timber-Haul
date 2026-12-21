@@ -26,7 +26,8 @@ test; a full-suite pass confirming everything is green.
 - HUD: wood / money / season / tier readouts; on-screen jobs board.
 - Camera & control feel; a performance pass with many standing trees.
 
-## Definition of done (M4)
+## Definition of done (M4) — ACHIEVED (headless scope)
 M4.1 passes its headless check with no regressions; the README documents the
-game and every test; the full headless suite is green. The manual-polish
-backlog is handed off for windowed playtesting.
+game and every test; the full headless suite is green (**17/17 single-process +
+3/3 two-process MP**). The manual-polish backlog is handed off for windowed
+playtesting — it needs a display and can't be verified headless.
