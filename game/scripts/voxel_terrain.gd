@@ -19,6 +19,13 @@ signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 var heights: PackedFloat32Array          ## quantized column heights, idx = z*grid_size+x
 var raw_heights: PackedFloat32Array      ## unquantized accumulation buffer (ruts sink gradually)
 
+# --- weather (M1.6): rain softens the ground into mud ---
+const DRY_COLOR := Color(0.42, 0.33, 0.22)
+const MUD_COLOR := Color(0.24, 0.17, 0.11)   # dark, saturated mud
+const MUD_DEPTH_BONUS := 1.0                 # fully-wet ruts sink 2x deeper
+var wetness := 0.0                           # 0 = dry .. 1 = muddy
+var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
+
 # --- instrumentation (read by benchmark.gd) ---
 var rebuild_count: int = 0
 var rebuild_time_total_us: int = 0
@@ -70,17 +77,19 @@ func _build_chunks() -> void:
     _chunk_bodies.clear()
     _chunk_dirty.clear()
     _chunk_indices.clear()
+    _chunk_mats.clear()
     for cz in chunks_z:
         for cx in chunks_x:
             var idx := cz * chunks_x + cx
             var mi := MeshInstance3D.new()
             mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             var mat := StandardMaterial3D.new()
-            mat.albedo_color = Color(0.42, 0.33, 0.22)
+            mat.albedo_color = DRY_COLOR
             mat.roughness = 1.0
             mi.material_override = mat
             add_child(mi)
             _chunk_meshes.append(mi)
+            _chunk_mats.append(mat)
 
             var body := StaticBody3D.new()
             body.collision_layer = 1
@@ -147,7 +156,9 @@ func deform(world_pos: Vector3, radius: float, depth: float) -> bool:
                 continue
             var falloff := 1.0 - d / radius
             var gidx := z * grid_size + x
-            var nh := raw_heights[gidx] - depth * falloff * falloff
+            # mud: wet ground gives way more under the same load (M1.6)
+            var eff_depth := depth * (1.0 + wetness * MUD_DEPTH_BONUS)
+            var nh := raw_heights[gidx] - eff_depth * falloff * falloff
             raw_heights[gidx] = maxf(min_height, nh)
             var q: float = round(raw_heights[gidx] / voxel_step) * voxel_step
             if q != heights[gidx]:
@@ -165,6 +176,16 @@ func rut(from: Vector3, to: Vector3, radius: float, depth: float) -> void:
     for s in steps:
         var t := float(s) / float(steps)
         deform(from.lerp(to, t), radius, depth)
+
+
+## Rain softens the ground (M1.6): ruts sink deeper (applied in deform()),
+## traction drops (read by the tractor), and the ground turns a darker, wetter
+## brown. Call with 0..1.
+func set_wetness(w: float) -> void:
+    wetness = clampf(w, 0.0, 1.0)
+    var tint := DRY_COLOR.lerp(MUD_COLOR, wetness)
+    for mat in _chunk_mats:
+        mat.albedo_color = tint
 
 
 func height_at(world_x: float, world_z: float) -> float:

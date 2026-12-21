@@ -13,6 +13,12 @@ extends VehicleBody3D
 @export var max_speed: float = 6.0
 @export var max_steer_deg: float = 25.0
 
+const BASE_WHEEL_FRICTION := 0.9
+const TRACTION_LOSS := 0.45   # fully-mud ground = 45% less grip (M1.6)
+
+## Terrain the wheels sit on (set by game.gd): its wetness cuts traction.
+var terrain: VoxelTerrain = null
+
 ## Scripted hooks (headless tests / AI): -1..1
 var throttle := 0.0
 var steer_input := 0.0
@@ -47,7 +53,7 @@ func _ready() -> void:
         w.use_as_steering = i < 2           # front wheels steer
         w.suspension_travel = 0.35
         w.suspension_stiffness = 40.0
-        w.wheel_friction_slip = 0.9
+        w.wheel_friction_slip = BASE_WHEEL_FRICTION
         var wx := -0.85 if i % 2 == 0 else 0.85
         var wz := -1.0 if i < 2 else 1.0
         w.position = Vector3(wx, 0.0, wz)
@@ -56,6 +62,12 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+    # mud cuts grip (M1.6): scale every wheel's friction by how wet the ground is
+    var grip := 1.0
+    if terrain != null:
+        grip = 1.0 - terrain.wetness * TRACTION_LOSS
+    for w in wheels:
+        w.wheel_friction_slip = BASE_WHEEL_FRICTION * grip
     var th := throttle
     var st := steer_input
     if driver != null:
@@ -69,7 +81,8 @@ func _physics_process(_delta: float) -> void:
     # reverse and the waypoint controller (which assumes -Z forward) spiraled.
     if th > 0.0:
         if speed_mps < max_speed:
-            engine_force = -engine_power * th
+            # mud robs traction: less of the engine's force reaches the ground
+            engine_force = -(engine_power * grip) * th
             brake = 0.0
         else:
             # speed limiter: cut power AND apply real brake (the old -300 N

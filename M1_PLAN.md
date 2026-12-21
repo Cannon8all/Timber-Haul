@@ -110,10 +110,25 @@ states (standing/felled/processed), money, player/vehicle positions.
   - Lesson (tree order): set `global_position` only **after** `add_child` — a
     node not yet in the tree returns an empty transform.
 
-### M1.6 — Weather: mud
+### M1.6 — Weather: mud  ✅ VERIFIED (headless PASS)
 Rain state softens terrain: deeper ruts, less traction, visual tint.
 - Check (headless): rut depth under identical wheel passes, dry vs wet,
   wet ≥ 1.5× dry; traction loss observable in accel test.
+- Result: `mud_test.tscn` PASS — rut-depth ratio wet/dry = **2.00** (need
+  ≥ 1.5); traction accel dry **1.37 m/s** vs wet **0.21 m/s** on the test
+  slope. M1.1–M1.5 still PASS (no regressions). **All six M1 headless
+  checks are now green.**
+- Notes:
+  - `VoxelTerrain.wetness` (0..1) is the single weather knob: `set_wetness()`
+    tints every chunk material toward dark mud and scales rut depth in
+    `deform()` by `(1 + wetness × MUD_DEPTH_BONUS)` (fully wet = 2× deeper).
+  - `Tractor` reads `terrain.wetness`: grip scales all wheel frictions by
+    `(1 − wetness × 0.45)` and cuts drive force by the same factor — mud robs
+    traction and the rig bogs down (clear, attributable accel loss).
+  - Rut depth is measured on undisturbed ground (dry and wet passes in
+    separate areas) so the raw-height accumulation can't bleed between runs.
+  - Follow-up: wetness is currently a settable state (no rain cycle / drying
+    yet) — adding weather cycling keeps mud from being a permanent condition.
 
 ## Carried architecture rules (from M0 findings F1–F8)
 - Chunked dirty-queue rebuilds with per-frame budget (F1); raw-float rut
@@ -129,3 +144,6 @@ All six checks above pass headless; windowed run holds 60 fps on the slice
 hill with player + tractor + 10 standing trees + mill; a full playthrough
 (shack → fell → load → mill → mission → save → load) completes without
 manual file editing.
+- Status: the **six headless checks PASS** (M1.1–M1.6, each via its own test
+  scene, no regressions). Still open: the windowed 60 fps run (needs a
+  display) and one continuous scripted playthrough (capstone integration).

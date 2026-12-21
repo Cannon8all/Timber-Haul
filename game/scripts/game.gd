@@ -85,6 +85,7 @@ func _on_mission_setback(_reason: String) -> void:
 func _spawn_tractor_and_trailer() -> void:
     tractor = Tractor.new()
     add_child(tractor)
+    tractor.terrain = terrain   # so wheel grip tracks the weather (M1.6)
     # Parked EAST of the player spawn (16,29). The first attempt (16,28) sat
     # directly on the player's northward walking path toward the trees and
     # 1 m from the spawn, blocking movement (broke the M1.1 walk check).
