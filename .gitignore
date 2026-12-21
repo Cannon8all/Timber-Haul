@@ -1,0 +1,11 @@
+# Godot 4 import/editor cache
+.godot/
+
+# Exported builds
+export/
+*.pck
+*.zip
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
