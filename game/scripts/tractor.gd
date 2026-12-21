@@ -9,7 +9,7 @@ extends VehicleBody3D
 
 ## Engine power must out-muscle any slope on the map: 900 N froze the probe
 ## on a 17° rise (static equilibrium vs gravity + trailer in the dip).
-@export var engine_power: float = 4000.0
+@export var engine_power: float = 7000.0   # 4000 N was ~equal to gravity on a 13° slope → stuck spinning
 @export var max_speed: float = 6.0
 @export var max_steer_deg: float = 25.0
 
@@ -26,12 +26,18 @@ var driver: Player = null  ## when set, keyboard input drives instead
 
 var wheels: Array[VehicleWheel3D] = []
 var speed_mps := 0.0  ## cached |velocity| for the drive controller
+var _rollover_time := 0.0  ## how long the rig has been lying over (safety net)
 
 
 func _ready() -> void:
     mass = 1800.0
     collision_layer = 1
     collision_mask = 1
+    # LOW centre of mass: the rig kept rolling onto its side on the bumpy
+    # 0.25 m voxel terrain. Pinning the CoM near axle height makes it hard to
+    # tip — the single biggest anti-rollover lever.
+    center_of_mass_mode = VehicleBody3D.CENTER_OF_MASS_MODE_CUSTOM
+    center_of_mass = Vector3(0, 0.25, 0)
     var chassis := CollisionShape3D.new()
     var box := BoxShape3D.new()
     box.size = Vector3(1.6, 0.7, 2.6)
@@ -46,10 +52,12 @@ func _ready() -> void:
         w.wheel_radius = 0.45
         w.use_as_traction = i >= 2          # rear wheels drive
         w.use_as_steering = i < 2           # front wheels steer
-        w.suspension_travel = 0.35
-        w.suspension_stiffness = 40.0
+        # stiffer, shorter travel: less body roll/sag on voxel steps
+        w.suspension_travel = 0.22
+        w.suspension_stiffness = 70.0
         w.wheel_friction_slip = BASE_WHEEL_FRICTION
-        var wx := -0.85 if i % 2 == 0 else 0.85
+        # wider track (was ±0.85) — a broader stance resists rolling over
+        var wx := -0.95 if i % 2 == 0 else 0.95
         var wz := -1.0 if i < 2 else 1.0
         w.position = Vector3(wx, 0.0, wz)
         add_child(w)
@@ -140,7 +148,16 @@ func _add_wheel_visual(w: VehicleWheel3D, rear: bool) -> void:
     w.add_child(hub)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+    # Anti-rollover safety net: if the rig lands on its side/roof and sits
+    # still, right it automatically after a moment — the tractor can never
+    # become an unrecoverable softlock (GDD: no softlocks).
+    if global_transform.basis.y.y < 0.35 and linear_velocity.length() < 0.6:
+        _rollover_time += delta
+        if _rollover_time > 1.5:
+            _right_itself()
+    else:
+        _rollover_time = 0.0
     # mud cuts grip (M1.6): scale every wheel's friction by how wet the ground is
     var grip := 1.0
     if terrain != null:
@@ -174,3 +191,23 @@ func _physics_process(_delta: float) -> void:
     else:
         engine_force = 0.0
         brake = 3.0  # coast to a stop when idle
+
+
+## Stand the tractor back up (keeping its heading) and settle it on the
+## ground. Safety net if it ever ends up on its roof.
+func _right_itself() -> void:
+    _rollover_time = 0.0
+    var fwd := -global_transform.basis.z
+    fwd.y = 0.0
+    if fwd.length_squared() < 0.001:
+        fwd = Vector3.FORWARD
+    fwd = fwd.normalized()
+    var right := fwd.cross(Vector3.UP).normalized()
+    global_transform.basis = Basis(right, Vector3.UP, -fwd)
+    linear_velocity = Vector3.ZERO
+    angular_velocity = Vector3.ZERO
+    engine_force = 0.0
+    brake = 3.0
+    if terrain != null:
+        var gp := global_position
+        global_position = Vector3(gp.x, terrain.height_at(gp.x, gp.z) + 0.7, gp.z)
