@@ -32,9 +32,12 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     _fall_dir = fall_dir.normalized()
     position = origin
 
-    # static anchor the trunk stands on
+    # static anchor the trunk stands on.
+    # IMPORTANT: the anchor is a JOINT MOUNT only — collision_layer 0 so the
+    # trunk never collides with it. Otherwise the trunk's bottom corners clip
+    # the anchor cylinder as the tree tips and the fall jams at ~6 degrees.
     anchor = StaticBody3D.new()
-    anchor.collision_layer = 1
+    anchor.collision_layer = 0
     anchor.collision_mask = 0
     var anchor_shape := CollisionShape3D.new()
     var ashape := CylinderShape3D.new()
@@ -128,27 +131,45 @@ func _set_axis(j: Generic6DOFJoint3D, axis: String, flag: int,
             j.set_param_z(high_param, high)
 
 
-## Release the stump joint and push the crown over.
-func cut_fell() -> void:
+## Cut the tree. It falls in `fall_dir` — the direction the cutter is facing
+## at the moment of the cut (the player's look direction, or the direction a
+## machine is traveling when it cuts). The tree always falls AWAY from the
+## cutter. The stump hinge frame is rotated to align with this direction, so
+## felling works for any horizontal facing.
+func cut_fell(fall_dir: Vector3 = Vector3.ZERO) -> void:
     if cut:
         return
     cut = true
     _cut_time_s = float(Time.get_ticks_msec()) / 1000.0
+    var d := fall_dir
+    if d == Vector3.ZERO:
+        d = _fall_dir
+    d = Vector3(d.x, 0.0, d.z)
+    if d.length_squared() < 0.001:
+        d = Vector3.RIGHT
+    d = d.normalized()
+    _fall_dir = d
+    # Align the hinge frame: rotate this node so its local +X points along d.
+    # Godot Y-rotation maps local +X to (cos t, 0, -sin t).
+    rotation.y = atan2(-d.z, d.x)
     if bodies.size() > 0:
         _pos_at_cut = bodies[bodies.size() - 1].global_position
     # unfreeze: the trunk becomes dynamic the moment it's cut
     for b in bodies:
         b.freeze = false
     if joints.size() > 0:
-        # unlock the stump hinge: allow tipping in the fall direction
+        # unlock the stump hinge: allow tipping in the fall direction with a
+        # small backstop against tipping back toward the cutter.
+        # (Joint-frame sign is empirical: the fall direction corresponds to
+        # positive rotation here — verified by the falltest probe.)
         var stump := joints[0]
         stump.set_flag_z(Generic6DOFJoint3D.Flag.FLAG_ENABLE_ANGULAR_LIMIT, true)
-        stump.set_param_z(Generic6DOFJoint3D.Param.PARAM_ANGULAR_LOWER_LIMIT, -1.9)
-        stump.set_param_z(Generic6DOFJoint3D.Param.PARAM_ANGULAR_UPPER_LIMIT, 0.1)
+        stump.set_param_z(Generic6DOFJoint3D.Param.PARAM_ANGULAR_LOWER_LIMIT, -0.1)
+        stump.set_param_z(Generic6DOFJoint3D.Param.PARAM_ANGULAR_UPPER_LIMIT, 1.9)
         joints.remove_at(0)
     if bodies.size() > 0:
         var top := bodies[bodies.size() - 1]
-        top.apply_central_impulse(_fall_dir * fall_impulse * top.mass / trunk_mass)
+        top.apply_central_impulse(d * fall_impulse * top.mass / trunk_mass)
 
 
 ## Called by the benchmark each tick. Returns true once the crown has clearly

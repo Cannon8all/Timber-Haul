@@ -121,9 +121,14 @@ multiplayer turns that struggle into a shared, chaotic logging camp.
 - **Tree structure:** trunk = stack of segments (voxel-ish cylinders), each
   with wood type, diameter, and mass. Branches are lightweight props.
 - **Felling:** player cuts at chosen height. Cut depth and wedge usage affect
-  hinge integrity. A tree falls with real hinge physics — direction chosen by
-  notch angle, influenced by slope. On impact: trunk bounces, rolls downhill,
-  branches shear, and the ground dents where the crown lands.
+  hinge integrity. **Fall direction = the direction the cutter is facing at the
+  moment of the cut** — the player's look direction with a saw, or the heading
+  a machine is traveling when its saw reaches the trunk. The tree always falls
+  away from the cutter, so positioning behind it selects the fall line; notch
+  angle trims it slightly and slope influences how the tree runs once the hinge
+  breaks (an uphill-facing fell can stall or kick back — a skill/risk element,
+  never a death). On impact: trunk bounces, rolls downhill, branches shear, and
+  the ground dents where the crown lands.
 - **Processing state:** standing → felled → delimbed → bucked → loaded →
   delivered. Each state has different value, weight, and handling.
 - **Stumps** remain and can be pulled (later-game winch/tractor upgrade).

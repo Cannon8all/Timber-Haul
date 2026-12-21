@@ -83,10 +83,16 @@ don't hold long chains perfectly. Fix: **freeze standing trees** (zero physics
 cost, zero drift) and unfreeze on cut. This is also how the real game must do
 it: hundreds of standing trees cost nothing until felled.
 
-### F5 — Fall direction must follow the terrain
-An impulse toward uphill made the tree wobble back upright. Fall direction =
-negative terrain gradient at the trunk base. (In-game: the player picks it via
-notch angle — same math.)
+### F5 — Fall direction is cutter-driven, not terrain-driven
+Design rule (confirmed): **the tree falls in the direction the cutter is facing
+at the moment of the cut** — the player's look direction, or a machine's heading
+when its saw reaches the trunk. The tree always falls away from the cutter, so
+positioning selects the fall line. Implementation: `cut_fell(fall_dir)` rotates
+the tree node so the stump hinge frame aligns with the requested direction,
+then impulses the crown along it. Verified by probe: 6 facings (4 cardinal +
+2 diagonal) all landed with dot=1.00 against the requested direction.
+Terrain still matters for the *run*: an impulse toward uphill made the tree
+wobble back upright, so uphill fells stall/kick back — a skill/risk element.
 
 ### F6 — HeightMapShape3D is centered on the node origin
 Easy off-by-half-map bug when placing trees/vehicles relative to it. Trimesh
@@ -96,6 +102,16 @@ per chunk avoids the issue entirely (and deforms cleanly).
 Frame-time numbers here measure script+physics work. The rendering pass
 (chunk mesh draw calls, shadow cost, 6-player sync) still needs a GPU run —
 that's the one remaining Milestone 0 item.
+
+### F8 — Two silent jams killed every fall before direction was trusted
+1. **Stump anchor collision:** the trunk's bottom corners clip the anchor
+   cylinder as the tree tips, jamming the fall at ~6°. Fix: the anchor is a
+   joint mount only — `collision_layer = 0`.
+2. **Hinge limit sign:** the fall direction corresponds to *positive* rotation
+   in the joint frame; the original limits (-1.9..0.1) stopped the tree at the
+   +0.1 backstop (~5.7° ≈ 0.8 m crown travel). Fix: limits (-0.1..1.9) with
+   the backstop on the cutter side. Lesson: verify joint sign conventions
+   empirically with a probe scene, don't trust the math's sign.
 
 ## 6. Verdict & next steps
 

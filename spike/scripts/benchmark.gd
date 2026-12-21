@@ -35,6 +35,7 @@ var deform_calls := 0
 # cut schedule: elapsed seconds -> tree index
 var cut_schedule := {6.0: 0, 12.0: 1, 18.0: 2}
 var cuts_done := {}
+var cut_facings := {}  # tree_idx -> Vector3 the cutter faced at cut time
 
 var stability_ok := true
 var stability_notes := ""
@@ -67,14 +68,7 @@ func _build_world() -> void:
         add_child(t)  # must be in-tree BEFORE build() so joint paths resolve
         var pos: Vector3 = spec.pos
         pos.y = terrain.height_at(pos.x, pos.z)
-        # fall downhill: negative terrain gradient at the tree position
-        var e := 0.75
-        var dhdx := terrain.height_at(pos.x + e, pos.z) - terrain.height_at(pos.x - e, pos.z)
-        var dhdz := terrain.height_at(pos.x, pos.z + e) - terrain.height_at(pos.x, pos.z - e)
-        var downhill := Vector3(-dhdx, 0, -dhdz)
-        if downhill.length_squared() < 0.001:
-            downhill = Vector3.RIGHT
-        t.build(pos, downhill.normalized())
+        t.build(pos)
         trees.append(t)
 
     # tractor: chassis + 4 wheels
@@ -200,9 +194,37 @@ func _handle_cuts() -> void:
         if elapsed >= float(t_key) and not cuts_done.has(t_key):
             cuts_done[t_key] = true
             if t_idx < trees.size():
-                trees[t_idx].cut_fell()
+                var t: FellingTree = trees[t_idx]
+                # The tree falls in the direction the cutter is facing.
+                var facing := _cutter_facing(t.position, t_idx)
+                cut_facings[t_idx] = facing
+                t.cut_fell(facing)
     for t in trees:
         t.update_fell_check()
+
+
+## Direction the cutter (player or machine) is facing at the moment of the cut.
+##
+## In the real game this is simply the player's look direction, or the heading
+## a machine is traveling when its saw reaches the trunk. For the benchmark we
+## simulate a competent operator: standing behind the tree on the uphill side
+## and facing it, so the tree falls away from the cutter and runs downhill.
+## A per-tree yaw offset shows the fall direction is cutter-driven, not baked
+## into the terrain.
+func _cutter_facing(tree_pos: Vector3, tree_idx: int) -> Vector3:
+    # Terrain gradient -> downhill direction at the trunk.
+    var e := 0.75
+    var dhdx := terrain.height_at(tree_pos.x + e, tree_pos.z) - terrain.height_at(tree_pos.x - e, tree_pos.z)
+    var dhdz := terrain.height_at(tree_pos.x, tree_pos.z + e) - terrain.height_at(tree_pos.x, tree_pos.z - e)
+    var downhill := Vector3(-dhdx, 0, -dhdz)
+    if downhill.length_squared() < 0.001:
+        downhill = Vector3.RIGHT
+    downhill = downhill.normalized()
+    # Small per-tree yaw so each tree is felled in a slightly different,
+    # cutter-chosen direction (still mostly downhill -> clean fall).
+    var yaw_offsets := [-0.4, 0.0, 0.45, -0.25, 0.2]
+    var off: float = yaw_offsets[tree_idx % yaw_offsets.size()]
+    return downhill.rotated(Vector3.UP, off).normalized()
 
 
 func _check_stability() -> void:
@@ -248,6 +270,11 @@ func _finish() -> void:
         if not checks[k]:
             all_pass = false
 
+    var facings_out := {}
+    for k in cut_facings:
+        var v: Vector3 = cut_facings[k]
+        facings_out[str(k)] = [snappedf(v.x, 0.01), snappedf(v.z, 0.01)]
+
     var report := {
         "scenario": "milestone0_spike",
         "godot_version": Engine.get_version_info()["string"],
@@ -264,6 +291,7 @@ func _finish() -> void:
         "trees_scheduled": cut_schedule.size(),
         "felling_times_s": trees.map(func(t): return snappedf(t.cut_elapsed_s, 0.01) if t.fell else null),
         "pre_cut_drift_m": trees.map(func(t): return snappedf(t.pre_cut_drift_max, 0.01)),
+        "cut_facings_xz": facings_out,
         "physics_stable": stability_ok,
         "stability_notes": stability_notes,
         "checks": checks,
