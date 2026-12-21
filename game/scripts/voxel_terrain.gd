@@ -85,10 +85,11 @@ func _generate_valley() -> void:
             var d := absf(float(z) - rz)               # distance from the river (cells)
             # valley cross-section: low channel -> walls rising with distance
             var t := clampf(d / (gs * 0.45), 0.0, 1.0)
-            var h := 0.4 + 5.5 * t * t
-            # gentle rolling hills for a natural look
-            h += 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
-            h += 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
+            var h := 0.2 + 5.5 * t * t
+            # gentle rolling hills, damped near the channel so the river bed stays
+            # a clean low channel below the waterline (raftable, not pebbled)
+            var hill := 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17) + 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
+            h += hill * smoothstep(0.0, 13.0, d)
             raw_heights[z * grid_size + x] = h
 
 
