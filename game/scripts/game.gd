@@ -265,6 +265,9 @@ func _unhandled_input(event: InputEvent) -> void:
                 buy_upgrade("engine")
             KEY_3:
                 buy_upgrade("saw")
+            KEY_F1:
+                if hud != null:
+                    hud.toggle_controls()
             KEY_ESCAPE:
                 if pause_menu != null:
                     if pause_menu.visible:

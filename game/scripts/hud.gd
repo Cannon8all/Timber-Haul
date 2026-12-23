@@ -15,6 +15,20 @@ var _mill_panel: PanelContainer            ## Phase 4.1 load sheet
 var _mill_title: Label
 var _mill_rows: Label
 var _mill_hint: Label
+var _prompt: Label
+var _controls: Label
+
+
+## Phase 5.3 — context prompt: one line from interaction saying what is
+## possible right now; F1 swaps in the full controls table.
+func set_prompt(text: String) -> void:
+    if _prompt != null and _prompt.text != text:
+        _prompt.text = text
+
+
+func toggle_controls() -> void:
+    if _controls != null:
+        _controls.visible = not _controls.visible
 var _shop_rows: Label
 
 
@@ -25,7 +39,20 @@ func build() -> void:
     hud_label.position = Vector2(12, 10)
     style_hud_text(hud_label)
     layer.add_child(hud_label)
-    # controls panel, bottom-left: the slice used to assume players knew this
+    # Phase 5.3 — context prompt replaces the static controls block: one
+    # line that tells the player the thing they can do right now. The full
+    # table still exists behind F1 for anyone who wants it.
+    _prompt = Label.new()
+    _prompt.anchor_left = 0.0
+    _prompt.anchor_top = 1.0
+    _prompt.anchor_right = 0.0
+    _prompt.anchor_bottom = 1.0
+    _prompt.offset_left = 12.0
+    _prompt.offset_top = -64.0
+    _prompt.offset_right = 760.0
+    _prompt.offset_bottom = -40.0
+    style_hud_text(_prompt)
+    layer.add_child(_prompt)
     var help := Label.new()
     help.text = ("WASD — walk / drive      Mouse — look  (click to capture, ESC or right-click to free)\n" \
         + "Hold E at a tree — cut it      F — pick up / load a log      Q — drop / unload\n" \
@@ -37,11 +64,13 @@ func build() -> void:
     help.anchor_right = 0.0
     help.anchor_bottom = 1.0
     help.offset_left = 12.0
-    help.offset_top = -110.0
+    help.offset_top = -170.0
     help.offset_right = 760.0
-    help.offset_bottom = -12.0
+    help.offset_bottom = -68.0
     style_hud_text(help)
+    help.visible = false
     layer.add_child(help)
+    _controls = help
     # crosshair so aiming at a trunk to cut it is obvious
     var dot := ColorRect.new()
     dot.color = Color(1, 1, 1, 0.85)

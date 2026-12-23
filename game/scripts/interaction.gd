@@ -45,6 +45,74 @@ func frame(delta: float) -> void:
     # Trailer delivery: position-based (the trailer is a Node3D now).
     if game.trailer != null and not game.trailer.loaded_logs.is_empty() and game.economy.trailer_at_mill():
         game.economy.sell_trailer_logs()
+    _update_prompt()
+
+
+## Phase 5.3 — context prompt: the single most useful thing right now,
+## in priority order. Replaces the wall of static help text.
+func _update_prompt() -> void:
+    if game.hud == null or game.player == null:
+        return
+    var p := game.player.global_position
+    # upside down outranks everything: recovery first
+    var up := game.player.global_basis * Vector3.UP
+    if up.dot(Vector3.UP) < 0.5:
+        game.hud.set_prompt("R — flip recovery")
+        return
+    if not game.driving:
+        # nearest standing tree in cutting range
+        var tree: Node3D = null
+        var best := 3.2
+        for t in game.trees:
+            if t.fell:
+                continue
+            var d := p.distance_to(t.global_position)
+            if d < best:
+                best = d
+                tree = t
+        if tree != null:
+            game.hud.set_prompt("Hold E — cut the tree")
+            return
+        # loose log at our feet
+        if _nearest_log(p) != null:
+            game.hud.set_prompt("F — pick up the log")
+            return
+    # trailer / tractor proximity
+    if game.trailer != null:
+        var d := p.distance_to(game.trailer.global_position)
+        if d < 2.6:
+            if game.player.carried_logs.size() > 0 and game.trailer.try_load != null:
+                game.hud.set_prompt("F — load the log onto the trailer")
+            elif game.hitch != null:
+                game.hud.set_prompt("H — unhitch the trailer")
+            else:
+                game.hud.set_prompt("H — hitch the trailer")
+            return
+        if game.tractor != null and p.distance_to(game.tractor.global_position) < 2.6:
+            game.hud.set_prompt("T — get in / out of the tractor")
+            return
+    # mill context
+    if game.economy.player_at_mill():
+        if game.trailer != null and not game.trailer.loaded_logs.is_empty():
+            game.hud.set_prompt("Mill yard — the loaded logs sell at the mill")
+        else:
+            game.hud.set_prompt("1 / 2 / 3 — buy upgrades at the mill")
+        return
+    game.hud.set_prompt("Goal: cut timber, load the trailer, drive it to the mill")
+
+
+func _nearest_log(p: Vector3) -> Node3D:
+    var best := 1.8
+    var found: Node3D = null
+    for n in get_tree().get_nodes_in_group("logs"):
+        var log := n as Node3D
+        if log == null or not is_instance_valid(log) or log.get_parent() == null:
+            continue
+        var d := p.distance_to(log.global_position)
+        if d < best:
+            best = d
+            found = log
+    return found
 
 
 ## Scripted trailer follow: lerp the trailer toward a point behind the
