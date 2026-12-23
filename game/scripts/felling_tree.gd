@@ -26,10 +26,16 @@ var has_notch: bool = false               ## Phase 2.5: notch cut made
 var _origin: Vector3
 var _fall_dir: Vector3 = Vector3.RIGHT
 var _trunk: RigidBody3D
+var _trunk_col_node: CollisionShape3D
+var _trunk_mesh_node: MeshInstance3D
+var _canopy_node: MeshInstance3D
 var _trunk_height: float = 7.7
 var _pos_at_cut: Vector3 = Vector3.ZERO     ## trunk centre position when cut
 var _cut_time_s: float = 0.0
 var pre_cut_drift_max: float = 0.0          ## max drift before cut (self-collapse probe)
+## Phase 2.6 — bucking: a felled trunk is cut where the player aims.
+const STUMP := 0.8                          ## metres left behind as a stump stub
+var buck_points := PackedFloat32Array()     ## distances along the trunk, metres
 
 
 func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
@@ -50,6 +56,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     cyl.radius = base_radius
     col.shape = cyl
     body.add_child(col)
+    _trunk_col_node = col
 
     # visible trunk + canopy riding the same body
     var trunk_mat := StandardMaterial3D.new()
@@ -64,6 +71,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     tm.mesh = tmc
     tm.material_override = trunk_mat
     body.add_child(tm)
+    _trunk_mesh_node = tm
 
     var canopy := MeshInstance3D.new()
     var cone := CylinderMesh.new()
@@ -78,6 +86,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     canopy.material_override = canopy_mat
     canopy.position = Vector3(0, _trunk_height * 0.5, 0)
     body.add_child(canopy)
+    _canopy_node = canopy
 
     # base slightly sunk so the stump reads planted, not floating
     body.position = Vector3(0, _trunk_height * 0.5 - 0.15, 0)
@@ -118,6 +127,61 @@ func mark_notch(dir: Vector3) -> void:
     notch.rotation.y = atan2(-d.z, d.x)
     notch.position = d * base_radius + Vector3(0, 1.1, 0)
     bodies[0].add_child(notch)
+
+
+## World position at distance s along the (fallen) trunk axis.
+func buck_point(s: float) -> Vector3:
+    if bodies.is_empty():
+        return _origin
+    return bodies[0].to_global(Vector3(0, -_trunk_height / 2.0 + s, 0))
+
+
+## Phase 2.6 — buck the fallen trunk at a player-chosen point: the segment
+## from the aim point up to the current top becomes a LogProp; the trunk
+## keeps what is left below the cut, so successive buckings at chosen
+## points keep yielding logs. Returns null when the remaining segment would
+## be too short or the cut would eat into the stump.
+func buck_cut(aim: Vector3) -> LogProp:
+    if not fell or bodies.is_empty():
+        return null
+    var b := bodies[0]
+    var axis := b.global_basis * Vector3.UP
+    var top := _trunk_height
+    var s := (aim - b.to_global(Vector3(0, -top / 2.0, 0))).dot(axis)
+    s = clamp(s, 0.0, top)
+    if s < STUMP or top - s < 0.9:
+        return null
+    var log := LogProp.new()
+    var par: Node = get_parent()
+    if par != null and par.get("logs") != null:
+        log.value = par.LOG_VALUE
+        par.logs.append(log)
+        par.add_child(log)
+    else:
+        add_child(log)
+    # set_length after entering the tree: _ready builds the shapes there
+    log.set_length(top - s)
+    var mid := (s + top) * 0.5
+    log.global_position = b.to_global(Vector3(0, -top / 2.0 + mid, 0))
+    log.global_transform.basis = Basis.looking_at(-axis, Vector3.UP)
+    _shrink_trunk(s)
+    buck_points.append(s)
+    return log
+
+
+## Shrink the remaining trunk to [0, s]: collision shape, visual and canopy
+## all move to the cut face.
+func _shrink_trunk(s: float) -> void:
+    var h0 := _trunk_height
+    _trunk_height = s
+    if _trunk_col_node != null:
+        (_trunk_col_node.shape as CylinderShape3D).height = s
+        _trunk_col_node.position = Vector3(0, -h0 / 2.0 + s / 2.0, 0)
+    if _trunk_mesh_node != null:
+        (_trunk_mesh_node.mesh as CylinderMesh).height = s
+        _trunk_mesh_node.position = Vector3(0, -h0 / 2.0 + s / 2.0, 0)
+    if _canopy_node != null:
+        _canopy_node.position = Vector3(0, -h0 / 2.0 + s + 0.1, 0)
 
 
 ## Cut the tree. It falls in `fall_dir` — the direction the cutter is facing

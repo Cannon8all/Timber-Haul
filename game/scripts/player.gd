@@ -17,6 +17,8 @@ var cutting := false
 
 var cut_progress := 0.0                 ## 0..1 toward felling the current target
 var cut_target: FellingTree = null
+## Phase 2.6 — world point the saw ray last hit (buck aim point).
+var cut_hit_pos: Vector3 = Vector3.ZERO
 
 const MAX_CARRY := 3                    ## logs hauled at once (upgrade path later)
 var carried_logs: Array = []            ## LogProp nodes currently carried
@@ -108,6 +110,10 @@ func _update_cut(delta: float) -> void:
         cut_progress = 0.0
         var t := cut_target
         cut_target = null
+        if t.fell:
+            # Phase 2.6 — buck at the point the saw hit: no random scatter
+            t.buck_cut(cut_hit_pos)
+            return
         if not t.has_notch:
             # Phase 2.5 — first hold is the notch cut: it locks the direction
             # the tree will fall (a notch does not vanish when you let go).
@@ -121,19 +127,24 @@ func _update_cut(delta: float) -> void:
 
 func _find_tree_ahead() -> FellingTree:
     var space := get_world_3d().direct_space_state
-    var from := global_position + Vector3(0, 1.0, 0)
-    var to := from + facing() * reach
-    var q := PhysicsRayQueryParameters3D.create(from, to)
-    q.collide_with_bodies = true
-    q.collide_with_areas = false
-    var hit := space.intersect_ray(q)
-    if hit.is_empty():
-        return null
-    var collider: Variant = hit.get("collider")
-    if collider is Node and (collider as Node).has_meta("tree"):
-        var t: Variant = (collider as Node).get_meta("tree")
-        if t is FellingTree and not (t as FellingTree).cut:
-            return t
+    cut_hit_pos = Vector3.ZERO
+    # two eye heights: a standing trunk is tall, a felled one lies at knee
+    # height — the low ray keeps bucking reachable after the fall
+    for eye in [1.0, 0.45]:
+        var from := global_position + Vector3(0, eye, 0)
+        var to := from + facing() * reach
+        var q := PhysicsRayQueryParameters3D.create(from, to)
+        q.collide_with_bodies = true
+        q.collide_with_areas = false
+        var hit := space.intersect_ray(q)
+        if hit.is_empty():
+            continue
+        var collider: Variant = hit.get("collider")
+        if collider is Node and (collider as Node).has_meta("tree"):
+            var t: Variant = (collider as Node).get_meta("tree")
+            if t is FellingTree and (not (t as FellingTree).cut or (t as FellingTree).fell):
+                cut_hit_pos = hit.get("position")
+                return t
     return null
 
 

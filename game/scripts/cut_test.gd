@@ -58,5 +58,13 @@ func _ready():
     _check(hd.dot(Vector2(1, 0)) > 0.7, "falls along the notch (+X), not the last look")
     _check(hd.dot(Vector2(0, 1)) < 0.3, "does not fall toward the final facing")
 
+    # Phase 2.6 — bucking at chosen points, no random scatter
+    var logs_before: int = game.logs.size()
+    _check(t.buck_cut(t.buck_point(3.0)) != null, "first buck makes a log")
+    _check(t.buck_cut(t.buck_point(2.5)) == null, "too-short remaining segment is refused")
+    _check(t.buck_cut(t.buck_point(1.0)) != null, "second buck makes a log")
+    _check(game.logs.size() == logs_before + 2, "bucked logs joined the economy list")
+    _check(t.buck_points.size() == 2, "buck points recorded on the tree")
+
     print("[cut] === Phase 2.5 verdict: ", "PASS" if all_ok else "FAIL", " ===")
     get_tree().quit(0 if all_ok else 1)

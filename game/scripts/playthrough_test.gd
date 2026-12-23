@@ -86,6 +86,7 @@ func _phase_approach_cut() -> void:
 func _phase_wait_fell() -> void:
     if target.fell:
         player.cutting = false
+        _buck_three(target)   # Phase 2.6: logs come from bucking, not scatter
         checks["tree_fell"] = true
         _goto(3)
     elif frames > 520:
@@ -93,6 +94,12 @@ func _phase_wait_fell() -> void:
         checks["tree_fell"] = false
         print("[play] tree_fell: FALSE (timeout)")
         _finish()
+
+
+## Phase 2.6 — buck the fallen trunk at three chosen points.
+func _buck_three(t: FellingTree) -> void:
+    for s in [5.0, 3.0, 1.5]:
+        t.buck_cut(t.buck_point(s))
 
 
 ## 3) load: wait for the logs to spawn, then pick one up.

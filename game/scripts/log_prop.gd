@@ -6,6 +6,8 @@ const Tex := preload("res://scripts/textures.gd")
 
 var value: int = 25
 var carrier: Node = null  ## the Player carrying this log, or null
+var _cyl: CylinderShape3D
+var _cm: CylinderMesh
 
 
 func _ready() -> void:
@@ -20,6 +22,7 @@ func _ready() -> void:
     col.shape = cyl
     col.rotation_degrees = Vector3(90, 0, 0)  # lying on its side
     add_child(col)
+    _cyl = cyl
     var mesh := MeshInstance3D.new()  # log visual — bark brown (was default white)
     var cm := CylinderMesh.new()
     cm.height = 2.2
@@ -27,6 +30,7 @@ func _ready() -> void:
     cm.top_radius = 0.22
     mesh.mesh = cm
     mesh.rotation_degrees = Vector3(90, 0, 0)
+    _cm = cm
     var log_mat := StandardMaterial3D.new()
     log_mat.albedo_color = Color(0.45, 0.30, 0.16)
     log_mat.roughness = 1.0
@@ -34,3 +38,9 @@ func _ready() -> void:
     mesh.material_override = log_mat
     add_child(mesh)
     add_to_group("logs")
+
+
+## Phase 2.6 — bucked segments can be any length, not just the 2.2 m default.
+func set_length(m: float) -> void:
+    _cyl.height = m
+    _cm.height = m
