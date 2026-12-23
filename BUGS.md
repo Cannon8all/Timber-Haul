@@ -1,0 +1,41 @@
+# Timber Haul — bug list
+
+Phase 0.1 playtest, 2026-12-23, ~15 minutes in `game.tscn`
+(Godot 4.8 stable, Vulkan / RTX 3080, Wayland).
+
+The game log for the session is clean — no script errors. Everything below
+is behavioural, seen at the keyboard and mouse.
+
+Tags: **broken** = something that exists does not work.
+**missing** = planned content that is not on the main map yet.
+
+## 1. Tractor undrivable — sinks in the ground — broken
+Getting in works (T), but the tractor does not drive and sinks into the
+terrain instead of rolling. Phase 3.1 (tuning) and 3.4 (collisions) cover
+the fix; the sinking suggests a collision-shape or physics problem, not
+just tuning.
+
+## 2. Can pick up a tree but cannot load it on the trailer — broken
+Pickup (F) works, but loading onto the trailer does not take the log.
+Check the trailer load path (`trailer.gd`, `loaded_logs`, capacity 3) and
+where the carried log is placed.
+
+## 3. Floating trees — broken
+Some trees hover above the ground. Likely the tree base Y versus terrain
+height at spawn; see also step 1.7 (mesh uses averaged vertex heights,
+collision uses raw cell heights, so anything placed from one can float or
+sink relative to the other).
+
+## 4. Map too cramped — missing / design
+The main map is 256 m x 256 m (512 cells at 0.5 m). Phase 1.9 grows it to
+1 km x 1 km per `MAP.md`.
+
+## 5. No river — missing
+The river systems exist (`valley_world.gd`, `float_log.gd`,
+`river_jam.gd`, with their own test scenes) but are not on the main game
+map. Phase 6.3 ports them to the large map.
+
+## 6. No mud or roads / dirt roads — missing
+The terrain supports wetness and mud traction and `mud_test.tscn` exists,
+but the main map has no mud zones and no road surfaces. Phase 6.2 adds
+firm roads and muddy off-road.
