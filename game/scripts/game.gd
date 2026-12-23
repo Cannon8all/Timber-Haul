@@ -14,6 +14,8 @@ extends Node3D
 var terrain: VoxelTerrain
 var seasons: Node          # Phase 6.4 — season baseline for the weather
 var weather: Weather       # Phase 6.4 — rain, soak and dry-out
+var map_overlay: MapOverlay   # Phase 6.5 — the valley on a screen (M)
+var compass: Compass           # Phase 6.5 — bearing strip at the top
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -131,6 +133,13 @@ func _ready() -> void:
     world.spawn_forest()
     world.build_backdrop()
     hud.build()
+    # Phase 6.5 — the map and the compass, both reading the live world
+    map_overlay = MapOverlay.new()
+    map_overlay.game = self
+    add_child(map_overlay)
+    compass = Compass.new()
+    compass.game = self
+    add_child(compass)
     _spawn_missions()
     for t in trees:
         t.felled.connect(_on_tree_felled)
@@ -291,6 +300,10 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_F1:
                 if hud != null:
                     hud.toggle_controls()
+            KEY_M:
+                if map_overlay != null and pause_menu != null \
+                        and not pause_menu.visible:
+                    map_overlay.toggle()
             KEY_ESCAPE:
                 if pause_menu != null:
                     if pause_menu.visible:
