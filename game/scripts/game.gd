@@ -12,6 +12,8 @@ extends Node3D
 @export var tree_count := 6
 
 var terrain: VoxelTerrain
+var seasons: Node          # Phase 6.4 — season baseline for the weather
+var weather: Weather       # Phase 6.4 — rain, soak and dry-out
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -108,6 +110,21 @@ func _ready() -> void:
     world.spawn_player()
     terrain.streaming_center = player.global_position   # Phase 1.4 streaming focus
     world.spawn_camera()
+    # Phase 6.4 — seasons set the wetness baseline, weather pushes above it
+    seasons = Node.new()
+    seasons.set_script(load("res://scripts/seasons.gd"))
+    add_child(seasons)
+    seasons.bind(terrain)
+    weather = Weather.new()
+    add_child(weather)
+    weather.bind(terrain)
+    weather.make_particles()
+    weather.follow(camera)
+    var season_script: GDScript = load("res://scripts/seasons.gd")
+    weather.set_base_wetness(season_script.SEASON_WETNESS[seasons.season])
+    seasons.season_changed.connect(func(s: String) -> void:
+            weather.set_base_wetness(season_script.SEASON_WETNESS[s]))
+    weather.auto_cycle = true
     world.spawn_tractor_and_trailer()
     world.build_mill()
     world.build_shack()

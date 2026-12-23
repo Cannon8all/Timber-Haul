@@ -14,6 +14,13 @@ const SEASON_WETNESS := {
     "winter": 0.3,   # frozen, slushy in places
 }
 
+const SEASON_FROST := {
+    "spring": 0.2,   # thaw patchiness
+    "summer": 0.0,
+    "fall": 0.1,
+    "winter": 0.6,   # frost on the ground
+}
+
 var season := "summer"
 var terrain: VoxelTerrain = null
 var auto_cycle := false
@@ -34,6 +41,7 @@ func set_season(s: String) -> void:
     season = s
     if terrain != null:
         terrain.set_wetness(SEASON_WETNESS[s])
+        terrain.frost = SEASON_FROST[s]
     season_changed.emit(s)
 
 

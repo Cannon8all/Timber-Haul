@@ -42,12 +42,14 @@ var streaming_center_b := Vector3.INF
 var data: TimberTerrainData
 
 # --- weather (M1.6): rain softens the ground into mud ---
+# Phase 6.4: frost, 0..1, tints the ground pale in winter
 # The chunk albedo stays near-neutral: the vivid palette lives in the
 # per-vertex tint (_terrain_tint), so mud darkening multiplies cleanly.
 const DRY_COLOR := Color(0.96, 0.93, 0.88)
 const MUD_COLOR := Color(0.44, 0.32, 0.21)    # dark, saturated mud
 const TRAMPLE_COLOR := Color(0.40, 0.26, 0.13)   # worn earth, darker than fresh dirt
 const ROAD_COLOR := Color(0.66, 0.63, 0.58)      # Phase 6.2: firm gravel road
+const FROST_COLOR := Color(0.82, 0.86, 0.90)     # Phase 6.4: winter frost
 var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
 
 ## Optional detail texture multiplied into the ground albedo (set by game.gd
@@ -173,7 +175,8 @@ func _ensure_chunk_nodes(idx: int) -> void:
     var mi := MeshInstance3D.new()
     mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var mat := StandardMaterial3D.new()
-    mat.albedo_color = DRY_COLOR.lerp(MUD_COLOR, wetness)
+    mat.albedo_color = DRY_COLOR.lerp(MUD_COLOR, wetness) \
+            .lerp(FROST_COLOR, frost * 0.5)
     mat.roughness = 1.0
     # Double-sided: a winding-order slip would otherwise make patches of
     # the ground invisible (the classic "see-through terrain" bug).
@@ -330,7 +333,8 @@ func _build_far_mesh() -> void:
     var am := ArrayMesh.new()
     am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
     var mat := StandardMaterial3D.new()
-    mat.albedo_color = DRY_COLOR.lerp(MUD_COLOR, wetness)
+    mat.albedo_color = DRY_COLOR.lerp(MUD_COLOR, wetness) \
+            .lerp(FROST_COLOR, frost * 0.5)
     mat.roughness = 1.0
     mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mat.vertex_color_use_as_albedo = true
@@ -431,6 +435,9 @@ func trample(world_pos: Vector3, radius: float, amount: float) -> void:
 ## Rain softens the ground (M1.6): ruts sink deeper (applied in deform()),
 ## traction drops (read by the tractor), and the ground turns a darker, wetter
 ## brown. Call with 0..1.
+var frost := 0.0
+
+
 func set_wetness(w: float) -> void:
     data.set_wetness(w)
     _retint_chunks()
