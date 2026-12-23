@@ -8,6 +8,8 @@ var checks := {}
 var frames := 0
 var phase := 0
 var shop_text := ""
+var phase_xp0 := 0
+var phase_money0 := 0
 
 
 func _ready() -> void:
@@ -72,6 +74,28 @@ func _physics_process(_delta: float) -> void:
 				checks["shop_closed_away"] = not game.buy_upgrade("saw") \
 					and game.economy.money == before
 				checks["panel_hidden_away"] = not game.hud._mill_panel.visible
+				phase = 5
+				frames = 0
+		5:
+			# Phase 4.4 — selling at the mill earns XP alongside money
+			if frames == 2:
+				var mp: Vector2 = game.economy.mill_pos
+				var h: float = game.terrain.height_at(mp.x, mp.y)
+				game.player.global_position = Vector3(mp.x, h + 1.0, mp.y)
+				phase_xp0 = int(game.progression.xp)
+				phase_money0 = game.economy.money
+				var log := LogProp.new()
+				log.species = "oak"
+				log.value = 45
+				game.trailer.add_child(log)
+				game.trailer.loaded_logs.append(log)
+			elif frames == 8:
+				game.economy.sell_trailer_logs()
+			elif frames == 12:
+				checks["xp_from_sales"] = int(game.progression.xp) == phase_xp0 + 4
+				checks["money_from_sales"] = game.economy.money == phase_money0 + 45
+				print("[upg] xp=%d money=%d" \
+					% [int(game.progression.xp), game.economy.money])
 				_finish()
 
 
@@ -84,7 +108,8 @@ func _finish() -> void:
 	for k in ["trailer_bought", "trailer_money", "bed_widened", "saw_bought",
 			"saw_faster", "engine_tier_gated", "shop_lists_trailer_owned",
 			"shop_lists_engine_tier", "engine_bought_after_tier",
-			"engine_power", "shop_closed_away", "panel_hidden_away"]:
+			"engine_power", "shop_closed_away", "panel_hidden_away",
+			"xp_from_sales", "money_from_sales"]:
 		if not checks.has(k):
 			passed = false
 			print("[upg] FAIL: missing ", k)

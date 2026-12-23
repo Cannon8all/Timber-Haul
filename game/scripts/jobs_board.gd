@@ -37,10 +37,17 @@ func _tier() -> int:
 
 
 ## Ids of jobs the current tier is allowed to take.
+## Phase 4.5 — a job is only offered when the world can actually see its
+## objective: the creek crossing (mission_clear) and timber hauls (the mill
+## counts delivered logs). Pulp, bridges and log drives have no objective
+## in this valley, so they never reach the board.
+const WORLD_OBJECTIVES := ["clear_creek", "haul_timber"]
+
+
 func eligible_ids() -> Array:
     var out: Array = []
     for t in JOB_POOL:
-        if int(t["tier"]) <= _tier():
+        if int(t["tier"]) <= _tier() and WORLD_OBJECTIVES.has(String(t["id"])):
             out.append(String(t["id"]))
     return out
 
@@ -64,19 +71,25 @@ func refill_board() -> void:
 ## isn't the job just completed (so a finished contract isn't instantly
 ## re-offered while another is available).
 func _pick_replacement() -> Dictionary:
-    for allow_recent in [false, true]:
-        for t in JOB_POOL:
-            if int(t["tier"]) > _tier():
-                continue
-            if not allow_recent and String(t["id"]) == last_completed:
-                continue
-            var on_board := false
-            for j in jobs:
-                if String(j["id"]) == String(t["id"]):
-                    on_board = true
-                    break
-            if not on_board:
-                return t
+    # Phase 4.5: no "allow recent" fallback — with only two jobs in the
+    # world having objectives, re-offering a finished contract instantly
+    # would be the only way to keep the board full, and that is exactly
+    # what completed_job_replaced guards against. The board shrinks
+    # instead; jobs come back once another completes.
+    for t in JOB_POOL:
+        if int(t["tier"]) > _tier():
+            continue
+        if not WORLD_OBJECTIVES.has(String(t["id"])):
+            continue
+        if String(t["id"]) == last_completed:
+            continue
+        var on_board := false
+        for j in jobs:
+            if String(j["id"]) == String(t["id"]):
+                on_board = true
+                break
+        if not on_board:
+            return t
     return {}
 
 
@@ -91,6 +104,33 @@ func complete_job(id: String) -> int:
             refill_board()
             return reward
     return 0
+
+
+## Phase 4.5 — objective reporters: the mill counts delivered logs,
+## mission_clear reports the creek done. A reported objective completes
+## its job (if listed) and pays through objective_completed.
+signal objective_completed(id: String, reward: int)
+
+var delivered_logs := 0
+const HAUL_TARGET := 3
+
+
+func report_logs_delivered(count: int) -> void:
+    delivered_logs += count
+    if delivered_logs >= HAUL_TARGET and is_offered("haul_timber"):
+        delivered_logs = 0
+        _complete_by_objective("haul_timber")
+
+
+func report_creek_cleared() -> void:
+    if is_offered("clear_creek"):
+        _complete_by_objective("clear_creek")
+
+
+func _complete_by_objective(id: String) -> void:
+    var reward := complete_job(id)
+    if reward > 0:
+        objective_completed.emit(id, reward)
 
 
 func is_offered(id: String) -> bool:

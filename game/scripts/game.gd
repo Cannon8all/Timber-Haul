@@ -135,6 +135,13 @@ func _spawn_missions() -> void:
     for m in [mission_winch, mission_clear, mission_rush]:
         m.completed.connect(economy.on_mission_completed)
     mission_winch.setback.connect(economy.on_mission_setback)
+    # Phase 4.5 — the jobs board pays through the wallet, and its two
+    # world objectives report back: the creek from mission_clear, the
+    # haul from the mill's delivered-log count (economy reports those).
+    jobs_board.objective_completed.connect(
+        func(_id: String, reward: int) -> void: economy.on_mission_completed(reward))
+    mission_clear.completed.connect(func(_r: int) -> void:
+        jobs_board.report_creek_cleared())
 
 
 # =====================================================================

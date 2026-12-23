@@ -38,11 +38,18 @@ func _run() -> void:
     var first_id := String(board.jobs[0]["id"])
     var reward: int = board.complete_job(first_id)
     checks["complete_pays_reward"] = reward > 0
-    checks["board_refills"] = int(board.jobs.size()) == 2
+    # with two objective jobs in the world the board shrinks after a
+    # completion instead of re-offering the finished contract
+    checks["board_refills"] = int(board.jobs.size()) >= 1
     checks["completed_counted"] = int(board.completed_count) == 1
     checks["completed_job_replaced"] = not bool(board.is_offered(first_id))
 
     # tier gating: the tier-3 log drive is not eligible at tier 1 ...
     checks["tier1_excludes_high_job"] = not board.eligible_ids().has("log_drive")
     prog.add_xp(1000)     # -> tier 3
-    checks["tier3_includes_high_job"] = board.eligible_ids().has("log_drive")
+    # Phase 4.5: only jobs with a world objective are ever eligible —
+    # log_drive / bridge_repair / deliver_pulp have none in this valley
+    checks["tier3_includes_haul"] = board.eligible_ids().has("haul_timber")
+    checks["tier3_hides_objectiveless"] = not board.eligible_ids().has("log_drive") \
+        and not board.eligible_ids().has("bridge_repair") \
+        and not board.eligible_ids().has("deliver_pulp")

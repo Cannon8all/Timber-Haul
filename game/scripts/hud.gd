@@ -124,9 +124,13 @@ func update() -> void:
         return
     var trailer_n := game.trailer.loaded_logs.size() if game.trailer != null else 0
     var drive_tag := "   [DRIVING — T to exit]" if game.driving else ""
-    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill%s" % [
+    var tier_tag := ""
+    if game.progression != null:
+        tier_tag = "   Tier %d  XP %d/%d" % [int(game.progression.tier),
+            int(game.progression.xp), int(game.progression.tier) * 500]
+    hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill%s%s" % [
         game.money, game.player.carried_logs.size(), Player.MAX_CARRY, trailer_n, \
-        (game.trailer.max_logs if game.trailer != null else 0), drive_tag]
+        (game.trailer.max_logs if game.trailer != null else 0), drive_tag, tier_tag]
 
 
 ## Phase 0.4 — refresh the overlay a few times a second while visible.

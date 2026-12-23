@@ -20,6 +20,9 @@ signal money_changed(amount: int)
 func on_mission_completed(reward: int) -> void:
     money += reward
     money_changed.emit(money)
+    # Phase 4.4 — money earned from work is also progression
+    if game.progression != null:
+        game.progression.earn_money(reward)
     game.hud.update()
 
 
@@ -61,6 +64,12 @@ func sell_trailer_logs() -> void:
     game.trailer.loaded_logs.clear()
     money += total
     money_changed.emit(money)
+    # Phase 4.4 — hauling counts toward the next tier
+    if game.progression != null:
+        game.progression.earn_money(total)
+    # Phase 4.5 — delivered logs feed the haul job
+    if game.jobs_board != null:
+        game.jobs_board.report_logs_delivered(count)
     print("[game] trailer delivered %d log(s) for $%d — balance $%d" % [count, total, money])
     game.hud.update()
 
@@ -78,6 +87,12 @@ func deliver_carried() -> void:
     game.player.carried_logs.clear()
     game.player.logs_changed.emit(0)
     money += total
+    # Phase 4.4 — carrying timber counts too
+    if game.progression != null:
+        game.progression.earn_money(total)
+    # Phase 4.5 — carried logs count toward the haul job as well
+    if game.jobs_board != null:
+        game.jobs_board.report_logs_delivered(delivered)
     money_changed.emit(money)
     print("[game] delivered %d log(s) for $%d — balance $%d" % [delivered, total, money])
 
