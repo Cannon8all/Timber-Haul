@@ -39,3 +39,19 @@ map. Phase 6.3 ports them to the large map.
 The terrain supports wetness and mud traction and `mud_test.tscn` exists,
 but the main map has no mud zones and no road surfaces. Phase 6.2 adds
 firm roads and muddy off-road.
+
+## Test baseline (Phase 0.2)
+
+2026-12-23, Godot 4.8-stable, headless.
+
+- Single-process suite: **17/17 PASS** — slice, mill, tractor, save,
+  mission, mud, playthrough, valley, river, jam, season, progression,
+  upgrade, jobs_board, valley_world, coop_session, wood_species.
+- Two-process multiplayer: **3/3 PASS** — mp_join_test, mp_econ_test,
+  mp_disconnect_test.
+
+Note: the suite is green while the playtest bugs above are real. The
+headless tests exercise scripted code paths, not keyboard-and-mouse
+play — tractor drive feel, loading a log from the player's hand and
+tree grounding are not covered. This is the safety net the plan warns
+about, not proof a step is done.
