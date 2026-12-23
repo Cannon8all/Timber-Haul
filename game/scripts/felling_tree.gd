@@ -21,6 +21,8 @@ var fell: bool = false
 var tree_id: int = 0                  ## Phase 2.1: stable identity (saves, 2.8)
 var cut_elapsed_s: float = -1.0             ## seconds from cut to felled
 var fall_dir: Vector3 = Vector3.RIGHT     ## world-space fall direction once cut
+var notch_dir: Vector3 = Vector3.ZERO     ## Phase 2.5: direction the notch aims
+var has_notch: bool = false               ## Phase 2.5: notch cut made
 var _origin: Vector3
 var _fall_dir: Vector3 = Vector3.RIGHT
 var _trunk: RigidBody3D
@@ -88,6 +90,34 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     # creep, and they still collide (frozen bodies behave as static), which
     # is what makes them solid to the player and the tractor (2.4).
     body.freeze = true
+
+
+## Phase 2.5 — notch cut: a visible wedge of fresh wood on the side the tree
+## will fall. Locks the fall direction; the back cut releases the tree in
+## notch_dir (player.gd decides the two-stage order).
+func mark_notch(dir: Vector3) -> void:
+    if has_notch:
+        return
+    var d := Vector3(dir.x, 0.0, dir.z)
+    if d.length_squared() < 0.001:
+        d = _fall_dir
+    d = d.normalized()
+    notch_dir = d
+    has_notch = true
+    if bodies.is_empty():
+        return
+    var notch := MeshInstance3D.new()
+    var box := BoxMesh.new()
+    box.size = Vector3(base_radius * 1.6, 0.5, 0.35)
+    notch.mesh = box
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = Color(0.55, 0.42, 0.26)   # fresh cut wood
+    mat.roughness = 1.0
+    notch.material_override = mat
+    # local +X points along d: Godot Y-rotation maps +X to (cos t, 0, -sin t)
+    notch.rotation.y = atan2(-d.z, d.x)
+    notch.position = d * base_radius + Vector3(0, 1.1, 0)
+    bodies[0].add_child(notch)
 
 
 ## Cut the tree. It falls in `fall_dir` — the direction the cutter is facing

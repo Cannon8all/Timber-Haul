@@ -23,6 +23,8 @@ var carried_logs: Array = []            ## LogProp nodes currently carried
 var carry_point: Node3D = null          ## attachment point in front of the player
 
 signal tree_cut(tree: FellingTree)
+## Phase 2.5 — notch stage done: dir is the locked fall direction.
+signal notch_cut(tree: FellingTree, dir: Vector3)
 signal cut_progress_changed(progress: float)
 signal logs_changed(count: int)
 
@@ -106,7 +108,14 @@ func _update_cut(delta: float) -> void:
         cut_progress = 0.0
         var t := cut_target
         cut_target = null
-        t.cut_fell(facing())  # THE RULE: falls where the player faces
+        if not t.has_notch:
+            # Phase 2.5 — first hold is the notch cut: it locks the direction
+            # the tree will fall (a notch does not vanish when you let go).
+            t.mark_notch(facing())
+            notch_cut.emit(t, t.notch_dir)
+            return
+        # second hold is the back cut: the tree falls where the notch aimed
+        t.cut_fell(t.notch_dir)
         tree_cut.emit(t)
 
 
