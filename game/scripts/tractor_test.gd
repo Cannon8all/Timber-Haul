@@ -33,8 +33,13 @@ func _ready() -> void:
     var packed := load("res://scenes/game.tscn") as PackedScene
     game = packed.instantiate()
     add_child(game)
+    if game.weather != null:
+        game.weather.owned = false   # this test owns the wetness
     player = game.player
     terrain = game.terrain
+    terrain.set_wetness(0.0)         # dry ground: the season baseline (0.1)
+    #    makes the wheels grip 5% harder and the burst shoves a log off
+    #    the bed — this test wants the pre-weather behaviour
     tractor = game.tractor
     trailer = game.trailer
 
@@ -305,5 +310,6 @@ func _finish() -> void:
     for k in checks:
         if not checks[k]:
             all_ok = false
+            print("[tractor] FAIL: ", k)
     print("[tractor] === M1.3 verdict: ", "PASS" if all_ok else "FAIL", " ===")
     get_tree().quit(0 if all_ok else 2)

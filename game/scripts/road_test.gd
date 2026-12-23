@@ -20,6 +20,8 @@ func _ready() -> void:
     var packed := load("res://scenes/game.tscn") as PackedScene
     game = packed.instantiate()
     add_child(game)
+    if game.weather != null:
+        game.weather.owned = false   # this test owns the wetness
     terrain = game.terrain
     tractor = game.tractor
     for i in 30:

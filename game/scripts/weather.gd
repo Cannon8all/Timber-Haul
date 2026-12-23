@@ -14,6 +14,9 @@ const RAIN_SECONDS := 45.0
 const CLEAR_SECONDS := 90.0
 
 var terrain: VoxelTerrain = null
+## false lets tests (or anything else) drive wetness by hand: the weather
+## loop then stands down instead of fighting over the number
+var owned := true
 var raining := false
 var base_wetness := 0.1
 var auto_cycle := false
@@ -68,7 +71,7 @@ func set_raining(on: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
-    if terrain == null:
+    if terrain == null or not owned:
         return
     if auto_cycle:
         _t += delta
