@@ -16,7 +16,7 @@ recoverable: **no deaths, no softlocks.**
 | M3 | Multiplayer co-op (ENet session, shared economy, drop-safe) | **Core done** — `M3_PLAN.md` |
 | M4 | Content & polish (wood species + consolidation) | **Headless scope done** — `M4_PLAN.md` |
 | P1–8 | `PLAYABLE_PLAN.md`: playable valley, roads, river, weather, map & compass, art & sound, co-op | **Done** |
-| P9 | Release: exports, five-player playtest, docs | **In progress** — Linux build ships (`game/build/linux/TimberHaul.x86_64`, smoke-tested); Windows waits on an editor with Windows export support; playtest needs humans |
+| P9 | Release: exports, five-player playtest, docs | **In progress** — Linux build ships (`game/build/linux/TimberHaul.x86_64`, smoke-tested); Linux is the target platform; playtest needs humans |
 
 The full headless suite is green: **36 single-process tests + 4 two-process
 multiplayer tests** (`mp_coop_game_test` runs two whole game scenes, host and
@@ -119,9 +119,7 @@ Headless tests cannot prove feel or hardware truth. Open items, tracked in
   full authoritative world sync is the next co-op increment.
 - `PLAYABLE_PLAN.md` 8.5: co-op on two real computers with simulated lag.
 - `PLAYABLE_PLAN.md` 9.2: five new players play it; fix what stops them.
-- Windows export: `game/export_presets.cfg` carries a ready Windows preset,
-  but this headless Linux editor build discards Windows-platform presets at
-  detection time (Linux and Android presets are accepted), so the .exe must
-  be built from a machine whose editor supports it. The Linux build above
-  was found to ship an editor-only class in the menu script and that trap
-  is fixed; re-run the smoke test after any export.
+- Release target is Linux only (`game/export_presets.cfg` carries the one
+  Linux preset). The first exported build shipped an editor-only class in
+  the menu script; that trap is fixed — re-run the headless smoke test
+  after any future export.
