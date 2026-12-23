@@ -16,6 +16,7 @@ var seasons: Node          # Phase 6.4 — season baseline for the weather
 var weather: Weather       # Phase 6.4 — rain, soak and dry-out
 var map_overlay: MapOverlay   # Phase 6.5 — the valley on a screen (M)
 var compass: Compass           # Phase 6.5 — bearing strip at the top
+var sounds: Sounds              # Phase 7.3 — synthesised sound, no files
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -128,6 +129,13 @@ func _ready() -> void:
             weather.set_base_wetness(season_script.SEASON_WETNESS[s]))
     weather.auto_cycle = true
     world.spawn_tractor_and_trailer()
+    # Phase 7.3 — sound last: the engine note rides the tractor, the thud
+    # rides the trailer, the creak and crash ride the player's cut
+    sounds = Sounds.new()
+    add_child(sounds)
+    sounds.bind(self)
+    if trailer != null:
+        trailer.log_loaded.connect(func(_l) -> void: sounds.thud_play())
     world.build_mill()
     world.build_shack()
     world.spawn_forest()
@@ -210,6 +218,8 @@ func collect_state() -> Dictionary:
 
 func _on_tree_felled(tree: FellingTree) -> void:
     economy.on_tree_felled(tree)
+    if sounds != null:
+        sounds.crash_play()   # Phase 7.3: the crash ends the fall
 
 
 func _on_mission_completed(reward: int) -> void:

@@ -1,5 +1,8 @@
 class_name Trailer
+
 extends VehicleBody3D
+
+signal log_loaded(log: Node3D)
 const Tex := preload("res://scripts/textures.gd")
 ## Log trailer towed behind the tractor. Carries up to MAX_LOGS bucked logs.
 ##
@@ -126,6 +129,7 @@ func try_load(log: LogProp) -> bool:
         + Vector3(0, 0.25, 0)
     log.carrier = null
     loaded_logs.append(log)
+    log_loaded.emit(log)   # Phase 7.3: the thud when a log lands on the bed
     return true
 
 
