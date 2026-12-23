@@ -9,7 +9,8 @@ extends VehicleBody3D
 
 ## Engine power must out-muscle any slope on the map: 900 N froze the probe
 ## on a 17° rise (static equilibrium vs gravity + trailer in the dip).
-@export var engine_power: float = 7000.0   # 4000 N was ~equal to gravity on a 13° slope → stuck spinning
+const BASE_ENGINE_POWER := 7000.0   # 4000 N was ~equal to gravity on a 13° slope → stuck spinning
+@export var engine_power: float = BASE_ENGINE_POWER
 @export var max_speed: float = 6.0
 @export var max_steer_deg: float = 25.0
 ## Phase 3.1 tuning: reverse is its own gear — capped speed, and moving

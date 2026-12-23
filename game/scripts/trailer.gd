@@ -11,7 +11,7 @@ const Tex := preload("res://scripts/textures.gd")
 ## while allowing the yaw a trailer needs, which is exactly the constraint
 ## this rig wants.
 
-const MAX_LOGS := 3
+var max_logs := 2   ## base bed lanes; the trailer upgrade widens it to 4
 @export var rest_height := 0.0  ## kept for save compatibility; unused now
 
 var loaded_logs: Array = []        ## LogProp nodes riding the trailer
@@ -70,9 +70,9 @@ func _ready() -> void:
         wm.position = Vector3(wx, 0.3, wz)
         add_child(wm)
     # log slots: three logs lying lengthwise, side by side on the bed
-    for i in MAX_LOGS:
+    for i in max_logs:
         var slot := Node3D.new()
-        slot.position = Vector3(-0.5 + float(i) * 0.5, 1.02, 0.0)
+        slot.position = Vector3(_lane_x(i, max_logs), 1.02, 0.0)
         add_child(slot)
         log_slots.append(slot)
     # Phase 3.3 — stakes: side and end rails the loaded logs rest against.
@@ -113,7 +113,7 @@ func _stake(size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> void:
 ## Load a player-carried log into the next free lane. Phase 3.3: the log
 ## rides the bed under gravity between the stakes — no more freezing.
 func try_load(log: LogProp) -> bool:
-    if loaded_logs.size() >= MAX_LOGS:
+    if loaded_logs.size() >= max_logs:
         return false
     if log == null or not is_instance_valid(log) or log.carrier == null:
         return false
@@ -143,6 +143,24 @@ func try_unload(world_parent: Node, drop_pos: Vector3) -> LogProp:
     log.global_position = drop_pos
     log.freeze = false
     return log
+
+
+## Phase 4.3 — the trailer upgrade adds bed lanes; rebuild the slot nodes
+## in place so try_load keeps finding free spots.
+func resize_slots() -> void:
+    while log_slots.size() < max_logs:
+        var slot := Node3D.new()
+        add_child(slot)
+        log_slots.append(slot)
+    # re-lane every slot across the bed width: four lanes at the old
+    # half-metre spacing would hang off the stake
+    for i in log_slots.size():
+        log_slots[i].position = Vector3(_lane_x(i, log_slots.size()), 1.02, 0.0)
+
+
+## Lane centre for slot i of n across the 1.5 m bed.
+func _lane_x(i: int, n: int) -> float:
+    return -0.75 + (float(i) + 0.5) * (1.5 / float(n))
 
 
 ## Phase 3.3 — loaded logs rest on the bed under gravity; if careless

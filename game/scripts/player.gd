@@ -6,7 +6,8 @@ extends CharacterBody3D
 
 @export var walk_speed: float = 4.0
 @export var reach: float = 3.0          ## meters from player center to trunk
-@export var cut_seconds: float = 1.6    ## the hand-me-down saw is slow (upgrade path)
+const BASE_CUT_SECONDS := 1.6    ## the hand-me-down saw is slow (upgrade path)
+@export var cut_seconds: float = BASE_CUT_SECONDS
 
 ## Scripted hooks — used by headless tests and (later) AI/network input.
 ## move_direction: x = strafe, y = forward (negative = forward, Godot input conv).

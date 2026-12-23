@@ -38,6 +38,11 @@ var economy: TimberEconomy
 var hud: TimberHud
 var save_system: TimberSaveSystem
 var interaction: TimberInteraction
+## Phase 4.2 — the economy trio, live in the main game (valley_world_test
+## proved the wiring; game.gd owns it now).
+var progression: Node
+var upgrades: Node
+var jobs_board: Node
 
 ## Economy state lives in economy.gd now. Forwarding properties keep the
 ## old API (game.money, game.logs, game.mill_zone, game.mill_pos,
@@ -75,6 +80,17 @@ func _ready() -> void:
     interaction = TimberInteraction.new()
     interaction.game = self
     add_child(interaction)
+    progression = Node.new()
+    progression.set_script(load("res://scripts/progression.gd"))
+    upgrades = Node.new()
+    upgrades.set_script(load("res://scripts/upgrades.gd"))
+    upgrades.bind_wallet(economy)
+    jobs_board = Node.new()
+    jobs_board.set_script(load("res://scripts/jobs_board.gd"))
+    jobs_board.bind_progression(progression)
+    add_child(progression)
+    add_child(upgrades)
+    add_child(jobs_board)
     world.build_terrain()
     world.build_environment()
     world.build_walls()
@@ -220,6 +236,43 @@ func _unhandled_input(event: InputEvent) -> void:
                 flip_recover()
             KEY_B:
                 tow_home()
+            KEY_1:
+                buy_upgrade("trailer")
+            KEY_2:
+                buy_upgrade("engine")
+            KEY_3:
+                buy_upgrade("saw")
+
+
+## Phase 4.2 — the shop only lives at the mill: keys 1/2/3 buy the rows
+## the load sheet shows (trailer, engine, saw).
+func buy_upgrade(id: String) -> bool:
+    if upgrades == null or not economy.player_at_mill():
+        return false
+    if not upgrades.can_buy(id):
+        hud.toast("Can't buy that yet — check the tier and the wallet.")
+        return false
+    upgrades.buy(id)
+    hud.toast("Bought %s." % String(upgrades.UPGRADES[id]["name"]))
+    apply_upgrade(id)
+    return true
+
+
+## Phase 4.3 — push a purchased upgrade into the live rig.
+func apply_upgrade(id: String) -> void:
+    match id:
+        "trailer":
+            if trailer != null:
+                trailer.max_logs = upgrades.trailer_capacity()
+                trailer.resize_slots()
+        "engine":
+            if tractor != null:
+                tractor.engine_power = Tractor.BASE_ENGINE_POWER \
+                    * upgrades.tractor_power()
+        "saw":
+            if player != null:
+                player.cut_seconds = Player.BASE_CUT_SECONDS \
+                    / upgrades.saw_speed()
 
 
 ## Phase 3.5 — (re)create the hinge between tractor and trailer. The anchor

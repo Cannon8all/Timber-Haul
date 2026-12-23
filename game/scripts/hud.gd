@@ -15,6 +15,7 @@ var _mill_panel: PanelContainer            ## Phase 4.1 load sheet
 var _mill_title: Label
 var _mill_rows: Label
 var _mill_hint: Label
+var _shop_rows: Label
 
 
 func build() -> void:
@@ -92,6 +93,9 @@ func build() -> void:
     _mill_hint.text = "Roll the trailer into the yard to sell."
     style_hud_text(_mill_hint)
     mvb.add_child(_mill_hint)
+    _shop_rows = Label.new()
+    style_hud_text(_shop_rows)
+    mvb.add_child(_shop_rows)
     layer.add_child(_mill_panel)
     # Phase 3.5 — transient service toast (hitch, flip recovery, tow home)
     toast_label = Label.new()
@@ -121,7 +125,8 @@ func update() -> void:
     var trailer_n := game.trailer.loaded_logs.size() if game.trailer != null else 0
     var drive_tag := "   [DRIVING — T to exit]" if game.driving else ""
     hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill%s" % [
-        game.money, game.player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS, drive_tag]
+        game.money, game.player.carried_logs.size(), Player.MAX_CARRY, trailer_n, \
+        (game.trailer.max_logs if game.trailer != null else 0), drive_tag]
 
 
 ## Phase 0.4 — refresh the overlay a few times a second while visible.
@@ -145,8 +150,32 @@ func _update_mill_sheet() -> void:
     if game.economy.player_at_mill() or game.economy.trailer_at_mill():
         _mill_panel.visible = true
         _mill_rows.text = _mill_sheet_text()
+        _shop_rows.text = _shop_sheet_text()
     else:
         _mill_panel.visible = false
+
+
+## Phase 4.2 — shop rows under the load sheet: name, price or status.
+func _shop_sheet_text() -> String:
+    if game.upgrades == null:
+        return ""
+    var lines := PackedStringArray()
+    lines.append("")
+    lines.append("SHOP — press 1 / 2 / 3 to buy")
+    var i := 0
+    for id in game.upgrades.UPGRADES:
+        i += 1
+        var u: Dictionary = game.upgrades.UPGRADES[id]
+        var status := ""
+        if game.upgrades.owns(id):
+            status = "OWNED"
+        elif game.progression != null \
+            and int(game.progression.tier) < int(u["tier"]):
+            status = "tier %d" % int(u["tier"])
+        else:
+            status = "$%d" % int(u["cost"])
+        lines.append("%d. %-15s %s" % [i, String(u["name"]), status])
+    return "\n".join(lines)
 
 
 func _mill_sheet_text() -> String:
