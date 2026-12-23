@@ -67,5 +67,10 @@ func _ready():
     _check(stand != 0 and stand == TimberForest.id_for_position(Vector2(21, 22)),
             "interactive stand ID computed")
 
+    # spatial hash: querying a spot finds that spot (regression for the
+    # copy-on-write packed-array bucket bug)
+    var near: PackedInt32Array = f.query_near(f.spots[0], 3.0)
+    _check(near.has(0), "query_near finds the queried spot")
+
     print("[forest] === Phase 2.1 verdict: ", "PASS" if all_ok else "FAIL", " ===")
     get_tree().quit(0 if all_ok else 1)

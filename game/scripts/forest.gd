@@ -11,11 +11,13 @@ extends RefCounted
 
 const SEED := 20261221                # the seed the visual scatter has used
 const CELL := 2.6                     # metres between candidate slots
+const BUCKET := 8.0                   # spatial-hash bucket side for queries
 
 var span := 256.0                     # map side in metres
 var regions_per_side := 4
 var spots := PackedVector2Array()     # deterministic scatter positions
 var ids := PackedInt64Array()         # stable id per spot (parallel array)
+var buckets := {}                     # Vector2i -> Array of spot indices
 
 
 ## Deterministic scatter generation — same maths as the original inline
@@ -48,6 +50,37 @@ func generate(p_span: float, keeps: Array) -> void:
                 continue              # natural clearing
             spots.append(Vector2(px, pz))
             ids.append(id_for_position(Vector2(px, pz)))
+    build_spatial()
+
+
+## Spatial hash over the scatter spots, rebuilt with the spots.
+## NB: plain Arrays, not PackedInt32Array — packed arrays are copy-on-write
+## and appending to buckets[k] would mutate a temporary.
+func build_spatial() -> void:
+    buckets.clear()
+    for i in spots.size():
+        var k := Vector2i(int(floor(spots[i].x / BUCKET)),
+                int(floor(spots[i].y / BUCKET)))
+        if not buckets.has(k):
+            buckets[k] = []
+        (buckets[k] as Array).append(i)
+
+
+## Spot indices within r of a world position (Phase 2.2 swap queries).
+func query_near(pos: Vector2, r: float) -> PackedInt32Array:
+    var out := PackedInt32Array()
+    var bx := int(floor(pos.x / BUCKET))
+    var bz := int(floor(pos.y / BUCKET))
+    var span_b := int(ceil(r / BUCKET)) + 1
+    for dz in range(-span_b, span_b + 1):
+        for dx in range(-span_b, span_b + 1):
+            var k := Vector2i(bx + dx, bz + dz)
+            if not buckets.has(k):
+                continue
+            for i in buckets[k]:
+                if spots[i].distance_to(pos) <= r:
+                    out.append(i)
+    return out
 
 
 ## Stable identity of a position: FNV-1a over seed + centimetre-quantised

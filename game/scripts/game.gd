@@ -192,6 +192,7 @@ func _physics_process(delta: float) -> void:
     if terrain != null and player != null:
         terrain.streaming_center = tractor.global_position \
             if driving and tractor != null else player.global_position
+    world.update_tree_swaps()
     interaction.frame(delta)
     hud.frame(delta)
 

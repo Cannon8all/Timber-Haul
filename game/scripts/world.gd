@@ -15,6 +15,15 @@ const TREE_SPOTS := [
 ]
 const TREE_SEGS := [7, 8, 6, 7, 6, 7]
 const TREE_MASS := [60.0, 75.0, 45.0, 60.0, 45.0, 60.0]
+## Phase 2.2 — proximity swap: a scenery tree within SWAP_RADIUS of the
+## player becomes a cuttable FellingTree stand-in; an untouched one that
+## moves beyond RESTORE_RADIUS goes back to being scenery. Cut or felled
+## trees stay in the world (stumps/logs are later steps, 2.6/2.8).
+const SWAP_RADIUS := 5.0
+const RESTORE_RADIUS := 7.5
+var forest_mms: Array = []            ## MultiMeshInstance3D trio trunk/lower/upper
+var forest_swaps := {}                ## spot index -> FellingTree stand-in
+var forest_hidden := {}               ## spot index -> true while its instance is hidden
 const PLAIN_Y := -2.4          ## the surrounding plain's height (under island rim)
 
 var game: TimberGame
@@ -275,6 +284,7 @@ func spawn_forest() -> void:
     upper_mm.material_override = leaf_mat
     upper_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     game.add_child(upper_mm)
+    forest_mms = [trunk_mm, lower_mm, upper_mm]
     for i in spots.size():
         var p: Vector2 = spots[i]
         var s := 0.75 + float(i * 37 % 100) / 100.0 * 0.95   # per-tree scale 0.75..1.7
@@ -290,6 +300,65 @@ func spawn_forest() -> void:
                 0.13 * v * (1.05 - warm * 0.3))
         lmm.set_instance_color(i, col)
         umm.set_instance_color(i, col)
+
+
+## Phase 2.2 — hide one scatter tree across the three MultiMesh layers.
+## (The transform buffer lives in the rendering server and reads back zero
+## headless, so forest_hidden mirrors the state for tests.)
+func _hide_forest_instance(i: int) -> void:
+    for mm in forest_mms:
+        (mm as MultiMeshInstance3D).multimesh.set_instance_transform(i,
+                Transform3D(Basis(), Vector3(0.0, -500.0, 0.0)))
+    forest_hidden[i] = true
+
+
+## Phase 2.2 — put a scatter tree back: the same deterministic transform
+## the spawn loop used (scale/rotation derive from the spot index).
+func _show_forest_instance(i: int) -> void:
+    if forest_mms.size() < 3:
+        return
+    var p: Vector2 = game.forest.spots[i]
+    var s := 0.75 + float(i * 37 % 100) / 100.0 * 0.95
+    var b := Basis(Vector3.UP, float(i * 53 % 360) * TAU / 360.0)
+    var y := game.terrain.height_at(p.x, p.y)
+    (forest_mms[0] as MultiMeshInstance3D).multimesh.set_instance_transform(i,
+            Transform3D(b, Vector3(p.x, y + 2.5 * s, p.y)))
+    (forest_mms[1] as MultiMeshInstance3D).multimesh.set_instance_transform(i,
+            Transform3D(b, Vector3(p.x, y + 4.4 * s, p.y)))
+    (forest_mms[2] as MultiMeshInstance3D).multimesh.set_instance_transform(i,
+            Transform3D(b, Vector3(p.x, y + 6.4 * s, p.y)))
+    forest_hidden.erase(i)
+
+
+## Phase 2.2 — per frame: swap nearby scenery trees to cuttable stand-ins;
+## untouched ones go back to scenery when the player walks away.
+func update_tree_swaps() -> void:
+    if game.forest == null or game.player == null or forest_mms.is_empty():
+        return
+    var pp := game.player.global_position
+    var focus := Vector2(pp.x, pp.z)
+    for i in game.forest.query_near(focus, SWAP_RADIUS):
+        if forest_swaps.has(i):
+            continue
+        var t := FellingTree.new()
+        t.segment_count = 7
+        t.trunk_mass = 60.0
+        game.add_child(t)   # in-tree BEFORE build() so joint paths resolve
+        var p: Vector2 = game.forest.spots[i]
+        t.build(Vector3(p.x, game.terrain.height_at(p.x, p.y), p.y))
+        t.tree_id = game.forest.ids[i]
+        game.trees.append(t)
+        forest_swaps[i] = t
+        _hide_forest_instance(i)
+    for i in forest_swaps.keys():
+        var t: FellingTree = forest_swaps[i]
+        if t.cut or t.fell:
+            continue        # a cut tree stays cut even if the player leaves
+        if game.forest.spots[i].distance_to(focus) > RESTORE_RADIUS:
+            _show_forest_instance(i)
+            game.trees.erase(t)
+            forest_swaps.erase(i)
+            t.queue_free()
 
 
 ## Distant backdrop: an endless surrounding plain (radial grass→haze gradient

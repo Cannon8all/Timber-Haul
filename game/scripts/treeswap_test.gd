@@ -1,0 +1,62 @@
+extends Node
+## Phase 2.2 — proximity swap: a nearby scenery tree becomes a cuttable
+## FellingTree stand-in; untouched ones go back to scenery when the player
+## walks away; cut ones stay.
+
+var all_ok := true
+
+
+func _check(cond: bool, what: String) -> void:
+    if not cond:
+        all_ok = false
+        print("[treeswap] FAIL: ", what)
+
+
+func _frames(n: int) -> void:
+    for i in n:
+        await get_tree().process_frame
+
+
+func _ready():
+    var game = load("res://scenes/game.tscn").instantiate()
+    add_child(game)
+    await _frames(5)
+    var forest = game.forest
+    var world = game.world
+    _check(forest != null and forest.spots.size() > 0, "forest generated")
+    _check(world.forest_mms.size() == 3, "multimesh layers exist")
+    var base_trees: int = game.trees.size()
+
+    # 1) walk to a scatter tree -> it becomes a cuttable stand-in
+    var p: Vector2 = forest.spots[0]
+    game.player.global_position = Vector3(p.x, game.terrain.height_at(p.x, p.y) + 0.2, p.y)
+    await _frames(5)
+    _check(world.forest_swaps.has(0), "nearby tree swapped to FellingTree")
+    var swap_t: FellingTree = world.forest_swaps.get(0, null)
+    if swap_t != null:
+        _check(swap_t.tree_id == forest.ids[0], "stand-in carries the stable tree ID")
+        _check(game.trees.has(swap_t), "stand-in is in the cuttable tree list")
+    _check(world.forest_hidden.has(0),
+            "scenery instance hidden while swapped")
+
+    # 2) walk away untouched -> it goes back to scenery
+    game.player.global_position = Vector3(16, game.terrain.height_at(16, 29) + 0.2, 29)
+    await _frames(5)
+    _check(not world.forest_swaps.has(0), "untouched tree restored when player leaves")
+    _check(not world.forest_hidden.has(0),
+            "scenery instance visible again")
+    _check(game.trees.size() == base_trees, "tree list back to base count")
+
+    # 3) swap again, mark it cut, walk away -> it stays
+    game.player.global_position = Vector3(p.x, game.terrain.height_at(p.x, p.y) + 0.2, p.y)
+    await _frames(5)
+    _check(world.forest_swaps.has(0), "swap happens again after returning")
+    var t2: FellingTree = world.forest_swaps[0]
+    t2.cut = true
+    game.player.global_position = Vector3(16, game.terrain.height_at(16, 29) + 0.2, 29)
+    await _frames(5)
+    _check(world.forest_swaps.has(0), "cut tree is not restored")
+    _check(game.trees.size() == base_trees + 1, "cut stand-in stays in tree list")
+
+    print("[treeswap] === Phase 2.2 verdict: ", "PASS" if all_ok else "FAIL", " ===")
+    get_tree().quit(0 if all_ok else 1)
