@@ -51,10 +51,10 @@ func _ready() -> void:
     var qt := Label.new()
     qt.text = "Graphics (distant terrain detail)"
     root.add_child(qt)
-    for q in [["Low", 48], ["Medium", 80], ["High", 125]]:
+    for q in [["Low", "low"], ["Medium", "medium"], ["High", "high"]]:
         var b := Button.new()
         b.text = String(q[0])
-        b.pressed.connect(func(wh: int = q[1]) -> void: _set_quality(wh))
+        b.pressed.connect(func(lv: String = q[1]) -> void: _set_quality(lv))
         root.add_child(b)
         quality_buttons[String(q[0])] = b
     var kt := Label.new()
@@ -148,11 +148,11 @@ func _apply_sens() -> void:
         g.interaction.mouse_sens = 0.0025 * menu_state.mouse_sensitivity
 
 
-func _set_quality(divisions: int) -> void:
+func _set_quality(level: String) -> void:
+    # Phase 7.5 — one owner for the whole preset: mesh, shadows, particles
     var g := _game()
-    if g != null and g.terrain != null:
-        g.terrain.far_mesh_divisions = divisions
-        g.terrain.rebuild_far()
+    if g != null and g.has_method("set_quality"):
+        g.set_quality(level)
 
 
 func _resume() -> void:

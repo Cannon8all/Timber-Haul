@@ -74,6 +74,7 @@ func build_environment() -> void:
     sun.shadow_enabled = true
     sun.light_energy = 1.2
     game.add_child(sun)
+    game.sun = sun   # Phase 7.5: the graphics presets switch its shadows
 
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world

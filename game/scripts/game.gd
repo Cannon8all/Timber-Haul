@@ -17,6 +17,8 @@ var weather: Weather       # Phase 6.4 — rain, soak and dry-out
 var map_overlay: MapOverlay   # Phase 6.5 — the valley on a screen (M)
 var compass: Compass           # Phase 6.5 — bearing strip at the top
 var sounds: Sounds              # Phase 7.3 — synthesised sound, no files
+var effects: Effects            # Phase 7.4 — sawdust, mud spray, leaves
+var sun: DirectionalLight3D     # Phase 7.5 — the presets switch its shadows
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -136,6 +138,10 @@ func _ready() -> void:
     sounds.bind(self)
     if trailer != null:
         trailer.log_loaded.connect(func(_l) -> void: sounds.thud_play())
+    # Phase 7.4 — the effects bed: sawdust, mud spray, falling leaves
+    effects = Effects.new()
+    add_child(effects)
+    effects.bind(self)
     world.build_mill()
     world.build_shack()
     world.spawn_forest()
@@ -220,6 +226,8 @@ func _on_tree_felled(tree: FellingTree) -> void:
     economy.on_tree_felled(tree)
     if sounds != null:
         sounds.crash_play()   # Phase 7.3: the crash ends the fall
+    if effects != null and tree != null:
+        effects.burst_sawdust(tree.global_position + Vector3(0, 2.0, 0))
 
 
 func _on_mission_completed(reward: int) -> void:
@@ -457,3 +465,26 @@ func tow_home() -> void:
         make_hitch()
     hud.toast("Towed home for $%d." % TOW_FEE)
     print("[game] tow home for $%d" % TOW_FEE)
+
+## Phase 7.5 — the graphics presets move the far mesh, the shadows and the
+## particle density together, so "low" really is cheap everywhere.
+func set_quality(level: String) -> void:
+    var divisions := 80
+    var shadows := true
+    var particles := 1.0
+    match level:
+        "low":
+            divisions = 48
+            shadows = false
+            particles = 0.4
+        "medium":
+            divisions = 80
+        "high":
+            divisions = 125
+    if terrain != null:
+        terrain.far_mesh_divisions = divisions
+        terrain.rebuild_far()
+    if sun != null:
+        sun.shadow_enabled = shadows
+    if effects != null:
+        effects.set_particle_scale(particles)

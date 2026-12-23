@@ -40,6 +40,16 @@ func make_particles() -> GPUParticles3D:
     pm.gravity = Vector3(0, -20.0, 0)
     pm.scale_min = 0.02
     pm.scale_max = 0.05
+    # streaks, not dots: a thin falling box per drop (GPUParticles3D draws
+    # its draw_pass_1, with no mesh at all it draws nothing)
+    var drop := BoxMesh.new()
+    drop.size = Vector3(0.02, 0.35, 0.02)
+    var drop_mat := StandardMaterial3D.new()
+    drop_mat.albedo_color = Color(0.70, 0.80, 0.92, 0.45)
+    drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    drop.material = drop_mat
+    p.draw_pass_1 = drop
     p.process_material = pm
     p.amount = 240
     p.lifetime = 0.8
