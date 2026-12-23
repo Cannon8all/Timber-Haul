@@ -26,6 +26,8 @@ two-process multiplayer tests.**
 | `GDD.md` | Game Design Document (v0.1): concept, pillars, core loop, world, equipment/progression, multiplayer, roadmap. |
 | `M1_PLAN.md` … `M4_PLAN.md` | Per-milestone increment plans, headless checks, and definitions of done. |
 | `SPIKE_PLAN.md`, `spike/` | Milestone 0 spike: plan, measured results (**GO**), and the benchmark project. |
+| `PLAYABLE_PLAN.md` | Build plan from M4 onward: phases 0–9 to a playable, shippable game. |
+| `MAP.md`, `timber_haul_map.png` | 1 km x 1 km world map: locations, routes, build order. |
 | `game/` | The Godot 4.8 game project (main scene `res://scenes/game.tscn`). |
 
 ## The game (`game/`)
