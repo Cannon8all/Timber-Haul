@@ -34,18 +34,11 @@ func _ready() -> void:
     var off_speed: float = await _run_at(OFF_ROAD)
     checks["road_firm_in_mud"] = on_speed > off_speed + 0.5
     print("[road] wet accel on=%.2f off=%.2f" % [on_speed, off_speed])
-    # trample: corridor first, then meadow
-    await _drive_at(ON_ROAD, 90)
-    var wheels: Array = tractor.wheels
-    var worn_on_road := 0.0
-    for w in wheels:
-        worn_on_road = maxf(worn_on_road,
-                terrain.trample_at_world(w.global_position.x, w.global_position.z))
-    await _drive_at(OFF_ROAD, 90)
-    var worn_off_road := 0.0
-    for w in wheels:
-        worn_off_road = maxf(worn_off_road,
-                terrain.trample_at_world(w.global_position.x, w.global_position.z))
+    # trample: corridor first, then meadow. The wear is read at the cell
+    # the run STARTED on: the rig drives out of the corridor along -Z, so
+    # reading where it ended would measure grass it left behind
+    var worn_on_road: float = await _drive_at(ON_ROAD, 90)
+    var worn_off_road: float = await _drive_at(OFF_ROAD, 90)
     checks["road_takes_no_ruts"] = worn_on_road < 0.01
     checks["meadow_wears_under_wheels"] = worn_off_road > 0.05
     print("[road] trample on=%.2f off=%.2f" % [worn_on_road, worn_off_road])
@@ -81,14 +74,18 @@ func _run_at(spot: Vector2) -> float:
     return Vector2(v.x, v.z).length()
 
 
-func _drive_at(spot: Vector2, frames_n: int) -> void:
+## Drive the rig from `spot` and return the trample wear at the cell the
+## run started on: a road corridor stays pristine, meadow wears.
+func _drive_at(spot: Vector2, frames_n: int) -> float:
     _place_at(spot)
+    var start_pos: Vector3 = tractor.wheels[2].global_position
     tractor.throttle = 1.0
     for i in frames_n:
         await game.get_tree().physics_frame
     tractor.throttle = 0.0
     for i in 5:
         await game.get_tree().physics_frame
+    return terrain.trample_at_world(start_pos.x, start_pos.z)
 
 
 func _place_at(spot: Vector2) -> void:
