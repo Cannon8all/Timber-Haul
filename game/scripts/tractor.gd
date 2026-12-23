@@ -175,7 +175,10 @@ func _physics_process(delta: float) -> void:
     # mud cuts grip (M1.6): scale every wheel's friction by how wet the ground is
     var grip := 1.0
     if terrain != null:
-        grip = 1.0 - terrain.wetness * TRACTION_LOSS
+        # Phase 6.2 — the firm gravel road sheds water: on a corridor the
+        # wetness penalty largely disappears, off-road it lands in full
+        var rw := terrain.road_at(global_position.x, global_position.z)
+        grip = 1.0 - terrain.wetness * TRACTION_LOSS * (1.0 - 0.9 * rw)
     for w in wheels:
         w.wheel_friction_slip = BASE_WHEEL_FRICTION * grip
     var th := throttle

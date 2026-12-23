@@ -169,6 +169,9 @@ func wheel_trample() -> void:
         return
     for i in [2, 3]:   # rear drive wheels
         var w: VehicleWheel3D = game.tractor.wheels[i]
+        # Phase 6.2 — a firm road takes no ruts and no trample
+        if game.terrain.road_at(w.global_position.x, w.global_position.z) > 0.5:
+            continue
         game.terrain.trample(w.global_position, 0.85, 0.5)
 
 

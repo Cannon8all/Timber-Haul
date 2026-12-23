@@ -203,3 +203,26 @@ static func tree_spots() -> Array[Vector2]:
             spots.append(p)
             placed += 1
     return spots
+
+
+## Phase 6.2 — how firm the ground is here: 1 on a road corridor, 0 off it.
+## Roads shed water and take no ruts; off-road turns to mud when wet.
+static func road_weight(wx: float, wz: float) -> float:
+    var best := 0.0
+    for route in ROUTES:
+        for i in route.size() - 1:
+            var a: Array = route[i]
+            var b: Array = route[i + 1]
+            var ax := float(a[0]); var az := float(a[1])
+            var bx := float(b[0]); var bz := float(b[1])
+            if wx < minf(ax, bx) - ROAD_HALF - ROAD_SHOULDER \
+                    or wx > maxf(ax, bx) + ROAD_HALF + ROAD_SHOULDER \
+                    or wz < minf(az, bz) - ROAD_HALF - ROAD_SHOULDER \
+                    or wz > maxf(az, bz) + ROAD_HALF + ROAD_SHOULDER:
+                continue
+            var d := dist_to_segment(wx, wz, ax, az, bx, bz)
+            if d > ROAD_HALF + ROAD_SHOULDER:
+                continue
+            var w := 1.0 - smoothstep(ROAD_HALF, ROAD_HALF + ROAD_SHOULDER, d)
+            best = maxf(best, w)
+    return best

@@ -47,6 +47,7 @@ var data: TimberTerrainData
 const DRY_COLOR := Color(0.96, 0.93, 0.88)
 const MUD_COLOR := Color(0.44, 0.32, 0.21)    # dark, saturated mud
 const TRAMPLE_COLOR := Color(0.40, 0.26, 0.13)   # worn earth, darker than fresh dirt
+const ROAD_COLOR := Color(0.66, 0.63, 0.58)      # Phase 6.2: firm gravel road
 var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
 
 ## Optional detail texture multiplied into the ground albedo (set by game.gd
@@ -444,6 +445,23 @@ func _retint_chunks() -> void:
 
 func height_at(world_x: float, world_z: float) -> float:
     return data.height_at(world_x, world_z)
+
+
+func trample_at_world(world_x: float, world_z: float) -> float:
+    return data.trample_at_world(world_x, world_z)
+
+
+## Phase 6.2 — 1 on a road corridor, 0 off it: the road keeps its firm
+## surface while the countryside turns to mud in the wet.
+func road_at(world_x: float, world_z: float) -> float:
+    if terrain_shape != "bigmap":
+        return 0.0
+    return MapData.road_weight(world_x, world_z)
+
+
+## The tint a ground vertex gets: base colour, trample wear, then the road.
+func tint_at(world_x: float, world_z: float, h: float) -> Color:
+    return _terrain_tint(world_x, world_z, h)
 
 
 ## Phase 6.1 — unquantized height: tests that measure gradients need the
@@ -872,6 +890,10 @@ func _terrain_tint_core(x: float, z: float, h: float, tr: float) -> Color:
     var g := grass_a.lerp(grass_b, clampf(patch * 1.5, 0.0, 1.0))
     var dry_amt := clampf((h - 1.4) / 2.8, 0.0, 1.0) * 0.75
     var c := g.lerp(earth, dry_amt)
+    # Phase 6.2 — firm gravel corridors read as road, not meadow
+    var rw := MapData.road_weight(x, z)
+    if rw > 0.0:
+        c = c.lerp(ROAD_COLOR, rw * 0.85)
     # trampled ground: grass worn to bare trodden earth under wheels/feet
     if tr > 0.0:
         c = c.lerp(TRAMPLE_COLOR, clampf(tr * 1.15, 0.0, 0.9))

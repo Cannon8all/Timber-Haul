@@ -171,7 +171,9 @@ func _physics_process(_delta: float) -> void:
     var g := get_parent() as TimberGame
     var grip := 1.0
     if g != null and g.terrain != null:
-        grip = 1.0 - g.terrain.wetness * TRACTION_LOSS
+        # Phase 6.2 — same road proof as the tractor's wheels
+        var rw := g.terrain.road_at(global_position.x, global_position.z)
+        grip = 1.0 - g.terrain.wetness * TRACTION_LOSS * (1.0 - 0.9 * rw)
     for w in wheels:
         w.wheel_friction_slip = BASE_WHEEL_FRICTION * grip
     var i := 0
