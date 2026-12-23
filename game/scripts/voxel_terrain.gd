@@ -33,6 +33,10 @@ signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 @export var far_mesh_divisions := 125       ## quads per side of the far mesh
 ## Who to keep loaded around, set by the game each frame (player or tractor).
 var streaming_center := Vector3.ZERO
+## Phase 3.1 — a second streaming focus (the tractor when parked or when the
+## player drives it): chunks must be loaded around BOTH so nothing ever sits
+## on the collision-less far mesh and sinks. Vector3.INF = unused.
+var streaming_center_b := Vector3.INF
 
 ## Phase 1.3 — pure data (heights, ruts, trample). Set in _ready.
 var data: TimberTerrainData
@@ -223,20 +227,39 @@ func _init_streaming() -> void:
 ## integer bounds so a 15,625-chunk grid costs ~1 ms per frame, not 20.
 func _update_streaming() -> void:
     var side := float(chunk_size) * cell_size
-    var focus := Vector2(streaming_center.x, streaming_center.z)
+    var centers: Array[Vector2] = [Vector2(streaming_center.x, streaming_center.z)]
+    if is_finite(streaming_center_b.x):
+        centers.append(Vector2(streaming_center_b.x, streaming_center_b.z))
     var budget := maxi(1, stream_budget_per_frame)
     var load2 := load_radius * load_radius
-    # integer bounds: chunks outside this box cannot be inside load_radius
-    var bx0 := int(floor((focus.x - load_radius - side) / side))
-    var bx1 := int(ceil((focus.x + load_radius + side) / side))
-    var bz0 := int(floor((focus.y - load_radius - side) / side))
-    var bz1 := int(ceil((focus.y + load_radius + side) / side))
+    # integer bounds over the UNION of the focus boxes: chunks outside this
+    # box cannot be inside load_radius of any center
+    var lx := centers[0].x
+    var hx := lx
+    var lz := centers[0].y
+    var hz := lz
+    for c in centers:
+        lx = minf(lx, c.x)
+        hx = maxf(hx, c.x)
+        lz = minf(lz, c.y)
+        hz = maxf(hz, c.y)
+    var bx0 := int(floor((lx - load_radius - side) / side))
+    var bx1 := int(ceil((hx + load_radius + side) / side))
+    var bz0 := int(floor((lz - load_radius - side) / side))
+    var bz1 := int(ceil((hz + load_radius + side) / side))
     for cz in range(maxi(0, bz0), mini(chunks_z - 1, bz1) + 1):
         for cx in range(maxi(0, bx0), mini(chunks_x - 1, bx1) + 1):
             var idx := cz * chunks_x + cx
-            var dx := (float(cx) + 0.5) * side - focus.x
-            var dz := (float(cz) + 0.5) * side - focus.y
-            if dx * dx + dz * dz <= load2:
+            var px := (float(cx) + 0.5) * side
+            var pz := (float(cz) + 0.5) * side
+            var inside := false
+            for c in centers:
+                var dx := px - c.x
+                var dz := pz - c.y
+                if dx * dx + dz * dz <= load2:
+                    inside = true
+                    break
+            if inside:
                 if not _chunk_loaded[idx] and budget > 0:
                     budget -= 1
                     _load_chunk(cx, cz)

@@ -187,11 +187,13 @@ func _update_hud() -> void:
 
 
 func _physics_process(delta: float) -> void:
-    # Phase 1.4 — chunk streaming follows the player (or the tractor while
-    # driving); terrain._process does the load/unload against this focus.
+    # Phase 1.4/3.1 — chunk streaming follows the player AND the tractor
+    # (two focus centers) so the rig never parks or drives onto collision-less
+    # chunks; terrain._process does the load/unload against these.
     if terrain != null and player != null:
-        terrain.streaming_center = tractor.global_position \
-            if driving and tractor != null else player.global_position
+        terrain.streaming_center = player.global_position
+        terrain.streaming_center_b = tractor.global_position \
+            if tractor != null else Vector3.INF
     world.update_tree_swaps()
     interaction.frame(delta)
     hud.frame(delta)

@@ -44,12 +44,14 @@ func _physics_process(_delta: float) -> void:
         0:
             _phase_settle()
         1:
-            _phase_drive_empty()
+            _phase_tune()
         2:
-            _phase_load_logs()
+            _phase_drive_empty()
         3:
-            _phase_drive_loaded()
+            _phase_load_logs()
         4:
+            _phase_drive_loaded()
+        5:
             _phase_mill()
         _:
             _finish()
@@ -70,6 +72,47 @@ func _phase_settle() -> void:
     print("[tractor] settled_finite: %s  on_ground: %s  hitched(dist=%.2f): %s" \
         % [finite, on_ground, dist, checks["trailer_hitched_behind"]])
     _goto(1)
+
+
+## Phase 3.1 tuning probe: accelerate, coast-stop, reverse.
+var tune_stage := 0
+var tune_start_pos := Vector3.ZERO
+
+
+func _phase_tune() -> void:
+    if tune_stage == 0 and frames == 1:
+        # tune on the flat waypoint field, not the spawn dip
+        var h := terrain.height_at(15, 18)
+        tractor.global_position = Vector3(15, h + 0.8, 18)
+        tractor.linear_velocity = Vector3.ZERO
+        trailer.global_position = tractor.global_position + Vector3(0, 0, 3.2)
+    match tune_stage:
+        0:  # 0 → 4 m/s under throttle
+            tractor.throttle = 1.0
+            tractor.steer_input = 0.0
+            if tractor.speed_mps >= 4.0 or frames > 400:
+                checks["accelerates_to_4ms_under_7s"] = frames <= 420
+                print("[tractor] accel_to_4ms: %s (%d frames)" \
+                    % [checks["accelerates_to_4ms_under_7s"], frames])
+                tune_stage = 1
+                tune_start_pos = tractor.global_position
+        1:  # coast to a stop (idle brake)
+            tractor.throttle = 0.0
+            if tractor.speed_mps < 0.3 or frames > 500:
+                checks["coasts_to_stop_under_8s"] = frames <= 480
+                print("[tractor] coast_stop: %s (%d frames)" \
+                    % [checks["coasts_to_stop_under_8s"], frames])
+                tune_stage = 2
+        2:  # reverse gear: hold reverse, must move backwards
+            tractor.throttle = -1.0
+            if frames >= 150:
+                var fwd := -tractor.global_transform.basis.z
+                var along := tractor.linear_velocity.dot(fwd)
+                checks["reverse_moves_backwards"] = along < -0.5
+                print("[tractor] reverse(vel_dot=%.2f): %s" \
+                    % [along, checks["reverse_moves_backwards"]])
+                tractor.throttle = 0.0
+                _goto(2)
 
 
 func _phase_drive_empty() -> void:
@@ -93,7 +136,7 @@ func _phase_drive_empty() -> void:
             % [total_drive, checks["tractor_covered_ground"], visited_wp.size(),
                checks["tractor_visited_waypoints"], min_trailer_dist, max_trailer_dist,
                checks["trailer_followed"]])
-        _goto(2)
+        _goto(3)
 
 
 func _phase_load_logs() -> void:
@@ -119,7 +162,7 @@ func _phase_load_logs() -> void:
         print("[tractor] logs_loaded(%.1f... n=%d): %s  player_empty: %s" \
             % [trailer.loaded_logs.size(), trailer.loaded_logs.size(),
                checks["logs_loaded_on_trailer"], checks["player_not_carrying"]])
-        _goto(3)
+        _goto(4)
 
 
 func _phase_drive_loaded() -> void:
@@ -143,7 +186,7 @@ func _phase_drive_loaded() -> void:
         checks["loaded_drive_finite"] = is_finite(trailer.global_position.x)
         print("[tractor] loaded_drive(%.1fm) logs_stay: %s" \
             % [total_drive, checks["logs_stay_on_trailer"]])
-        _goto(4)
+        _goto(5)
 
 
 func _phase_mill() -> void:

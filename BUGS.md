@@ -9,11 +9,24 @@ is behavioural, seen at the keyboard and mouse.
 Tags: **broken** = something that exists does not work.
 **missing** = planned content that is not on the main map yet.
 
-## 1. Tractor undrivable — sinks in the ground — broken
+## 1. Tractor undrivable — sinks in the ground — fixed in 3.1, needs re-playtest
 Getting in works (T), but the tractor does not drive and sinks into the
 terrain instead of rolling. Phase 3.1 (tuning) and 3.4 (collisions) cover
 the fix; the sinking suggests a collision-shape or physics problem, not
 just tuning.
+
+Update (2026-12-23, Phase 3.1): the headless suite stayed green while the
+playtest sank, so two causes were hunted down. (a) Chunk collision only
+streams around ONE focus point: a tractor driven or parked beyond the
+player's 100 m load radius sat on the collision-less far mesh and sank —
+streaming now carries two centers (player AND tractor). (b) 0.45 m wheels
+against 0.5 m voxel steps: the wheels drop into the gaps and the chassis
+rides the ground, which reads as "sinks and won't drive" — wheels are now
+0.5 m with softer, longer travel. Brake was also a whisper (value 3 ≈
+1.3 m/s²): brakes rescaled (60 ≈ 2 m/s² from 5 m/s), idle brake raised,
+and reverse is now a capped gear that brakes first when moving forward.
+tractor_test gained accel / coast-stop / reverse probes on the flat field.
+Needs a keyboard re-test to confirm.
 
 ## 2. Can pick up a tree but cannot load it on the trailer — broken
 Pickup (F) works, but loading onto the trailer does not take the log.
