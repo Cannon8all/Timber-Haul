@@ -114,6 +114,9 @@ Headless tests cannot prove feel or hardware truth. Open items, tracked in
 - Windowed FPS regression on the 1 km map (perf pass with a display).
 - Playtest bug #2: logs occasionally refuse to load onto the trailer bed.
 - Tractor-sinking re-playtest after the 3.1 rescue fix.
+- `PLAYABLE_PLAN.md` 8.2 beyond presence: partner *markers* sync, but
+  vehicles, trees, logs and terrain ruts are still simulated per machine;
+  full authoritative world sync is the next co-op increment.
 - `PLAYABLE_PLAN.md` 8.5: co-op on two real computers with simulated lag.
 - `PLAYABLE_PLAN.md` 9.2: five new players play it; fix what stops them.
 - Windows export: `game/export_presets.cfg` carries a ready Windows preset,
