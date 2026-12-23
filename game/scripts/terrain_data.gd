@@ -17,86 +17,170 @@ var heights := PackedFloat32Array()          ## quantized column heights, idx = 
 var raw_heights := PackedFloat32Array()      ## unquantized accumulation buffer (ruts sink gradually)
 var trampled := PackedFloat32Array()         ## 0..1 per cell: grass worn to bare dirt
 var wetness := 0.0                           ## 0 = dry .. 1 = muddy
+var shape_name := ""                         ## "hill" / "valley" / "bigmap"
+
+## Phase 1.9 — bigmap heights are generated lazily, one cell at a time (the
+## whole-grid formula over 2000² cells would freeze startup for seconds).
+## _gen records which cells exist; noise objects are cached for the hot path.
+var _gen: PackedByteArray = PackedByteArray()
+var _fn: FastNoiseLite = null
+var _fn2: FastNoiseLite = null
 
 
 ## Allocate the arrays, generate the requested shape and quantize.
+## "bigmap" is lazy: cells are generated on demand by ensure_cell().
 func setup(shape: String) -> void:
+    shape_name = shape
     heights.resize(grid_size * grid_size)
     raw_heights.resize(grid_size * grid_size)
     trampled.resize(grid_size * grid_size)
+    _gen.resize(grid_size * grid_size)
     match shape:
         "valley":
             generate_valley()
-        "bigmap":
-            generate_bigmap()
+            quantize_all()
+            _gen.fill(1)
         _:
+            if shape == "bigmap":
+                return                      # lazy: nothing to pre-generate
             generate_hills()
-    quantize_all()
+            quantize_all()
+            _gen.fill(1)
 
 
 func generate_hills() -> void:
     for z in grid_size:
         for x in grid_size:
-            var nx := float(x) / float(grid_size) - 0.5
-            var nz := float(z) / float(grid_size) - 0.5
-            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
-            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
-            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
-            raw_heights[z * grid_size + x] = h
+            raw_heights[z * grid_size + x] = _hills_cell(x, z)
+
+
+func _hills_cell(x: int, z: int) -> float:
+    var nx := float(x) / float(grid_size) - 0.5
+    var nz := float(z) / float(grid_size) - 0.5
+    var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
+    h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
+    h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
+    return h
 
 
 ## M2.1 — a river valley: a meandering low channel (the river) with valley
 ## walls rising on both sides, plus gentle rolling hills. The channel stays
 ## well below the walls so it can hold water and reads clearly from above.
 func generate_valley() -> void:
+    for z in grid_size:
+        for x in grid_size:
+            raw_heights[z * grid_size + x] = _valley_cell(x, z)
+
+
+func _valley_cell(x: int, z: int) -> float:
     var gs := float(grid_size)
     var half := gs * 0.5
-    for z in grid_size:
-        for x in grid_size:
-            # river centreline meanders across the world (along X)
-            var rz := half + sin(float(x) * 0.12) * (gs * 0.12)
-            var d := absf(float(z) - rz)               # distance from the river (cells)
-            # valley cross-section: low channel -> walls rising with distance
-            var t := clampf(d / (gs * 0.45), 0.0, 1.0)
-            var h := 0.2 + 5.5 * t * t
-            # gentle rolling hills, damped near the channel so the river bed stays
-            # a clean low channel below the waterline (raftable, not pebbled)
-            var hill := 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17) + 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
-            h += hill * smoothstep(0.0, 13.0, d)
-            raw_heights[z * grid_size + x] = h
+    # river centreline meanders across the world (along X)
+    var rz := half + sin(float(x) * 0.12) * (gs * 0.12)
+    var d := absf(float(z) - rz)               # distance from the river (cells)
+    # valley cross-section: low channel -> walls rising with distance
+    var t := clampf(d / (gs * 0.45), 0.0, 1.0)
+    var h := 0.2 + 5.5 * t * t
+    # gentle rolling hills, damped near the channel so the river bed stays
+    # a clean low channel below the waterline (raftable, not pebbled)
+    var hill := 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17) + 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
+    h += hill * smoothstep(0.0, 13.0, d)
+    return h
 
 
-## The big map (game.gd uses grid 512 @ 0.5 m = 256 m x 256 m, ~64x the M1
-## area). The home 32 m box (cells 0..63) keeps the EXACT M1 hill formula so
-## every test, landmark and save stays valid; outside it the same formula
-## continues (the dome fades to zero, the sines are continuous) and broad,
-## gently rolling hills ramp in beyond a 24 m blend band — slopes stay inside
-## what the tractor can climb (no stranded-vehicle softlocks).
-func generate_bigmap() -> void:
-    var fn := FastNoiseLite.new()
-    fn.seed = 90210
-    fn.fractal_type = FastNoiseLite.FRACTAL_FBM
-    fn.fractal_octaves = 2
-    fn.frequency = 0.0045        # per metre -> ~220 m wavelengths, ~9° max slope
-    var fn2 := FastNoiseLite.new()
-    fn2.seed = 5150
-    fn2.fractal_type = FastNoiseLite.FRACTAL_FBM
-    fn2.fractal_octaves = 2
-    fn2.frequency = 0.0018       # very broad swells for horizon variety
+## The big map: the home 32 m box (cells 0..63) keeps the EXACT M1 hill
+## formula so every test, landmark and save stays valid; outside it the same
+## formula continues and broad, gently rolling hills ramp in beyond the home
+## box — slopes stay inside what the tractor can climb (no stranded-vehicle
+## softlocks). Phase 1.9: evaluated per cell on demand (the map is 1 km =
+## 2000² cells; pre-generating the whole grid stalls startup for seconds).
+func _bigmap_cell(x: int, z: int) -> float:
+    var wx := float(x) * cell_size
+    var wz := float(z) * cell_size
+    # the M1 formula, grid-64 normalised: identical inside the home box
+    var nx := float(x) / 64.0 - 0.5
+    var nz := float(z) / 64.0 - 0.5
+    var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
+    h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
+    h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
+    # rolling hills, ramped in outside the home box (cells 64..112)
+    var m := maxf(smoothstep(64.0, 112.0, float(x)), smoothstep(64.0, 112.0, float(z)))
+    h += m * ((_noise().get_noise_2d(wx, wz) * 0.5 + 0.5) * 4.6
+            + _noise2().get_noise_2d(wx, wz) * 2.2)
+    return h
+
+
+func _noise() -> FastNoiseLite:
+    if _fn == null:
+        _fn = FastNoiseLite.new()
+        _fn.seed = 90210
+        _fn.fractal_type = FastNoiseLite.FRACTAL_FBM
+        _fn.fractal_octaves = 2
+        _fn.frequency = 0.0045        # per metre -> ~220 m wavelengths, ~9° max slope
+    return _fn
+
+
+func _noise2() -> FastNoiseLite:
+    if _fn2 == null:
+        _fn2 = FastNoiseLite.new()
+        _fn2.seed = 5150
+        _fn2.fractal_type = FastNoiseLite.FRACTAL_FBM
+        _fn2.fractal_octaves = 2
+        _fn2.frequency = 0.0018       # very broad swells for horizon variety
+    return _fn2
+
+
+## Generate one cell if it does not exist yet (lazy bigmap). Pure math on
+## cached noise objects — main-thread only; workers read ensured snapshots.
+func ensure_cell(x: int, z: int) -> void:
+    x = clampi(x, 0, grid_size - 1)
+    z = clampi(z, 0, grid_size - 1)
+    var gidx := z * grid_size + x
+    if _gen[gidx] != 0:
+        return
+    _gen[gidx] = 1
+    var h := _bigmap_cell(x, z)
+    raw_heights[gidx] = h
+    heights[gidx] = round(h / voxel_step) * voxel_step
+
+
+## Ensure every cell of an w×w square (called before chunk snapshots).
+func ensure_square(x0: int, z0: int, w: int) -> void:
+    for vz in w:
+        for vx in w:
+            ensure_cell(x0 + vx, z0 + vz)
+
+
+## Phase 1.9 — generate every remaining cell now (one-time cost for the lazy
+## bigmap). Used by things that need the WHOLE heightfield defined at once,
+## e.g. the save test's terrain hash: a hash over placeholder zeros would be
+## a hash of "how many frames have elapsed", not of the terrain.
+func generate_all() -> void:
+    if shape_name != "bigmap":
+        return                      # hill/valley are fully generated at setup
     for z in grid_size:
-        var wz := float(z) * cell_size
         for x in grid_size:
-            var wx := float(x) * cell_size
-            # the M1 formula, grid-64 normalised: identical inside the home box
-            var nx := float(x) / 64.0 - 0.5
-            var nz := float(z) / 64.0 - 0.5
-            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
-            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
-            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
-            # rolling hills, ramped in outside the home box (cells 64..112)
-            var m := maxf(smoothstep(64.0, 112.0, float(x)), smoothstep(64.0, 112.0, float(z)))
-            h += m * ((fn.get_noise_2d(wx, wz) * 0.5 + 0.5) * 4.6 + fn2.get_noise_2d(wx, wz) * 2.2)
-            raw_heights[z * grid_size + x] = h
+            ensure_cell(x, z)
+
+
+## Phase 1.8 — regenerate one cell to its pristine generated value (used to
+## roll back chunks modified this session but absent from the save, so a
+## chunk-only save still restores the exact terrain at save time).
+func reset_cell(x: int, z: int) -> void:
+    x = clampi(x, 0, grid_size - 1)
+    z = clampi(z, 0, grid_size - 1)
+    var gidx := z * grid_size + x
+    var h := 0.0
+    match shape_name:
+        "valley":
+            h = _valley_cell(x, z)
+        "bigmap":
+            h = _bigmap_cell(x, z)
+        _:
+            h = _hills_cell(x, z)
+    raw_heights[gidx] = h
+    heights[gidx] = round(h / voxel_step) * voxel_step
+    _gen[gidx] = 1
 
 
 func quantize_all() -> void:
@@ -107,6 +191,7 @@ func quantize_all() -> void:
 func cell_height(x: int, z: int) -> float:
     x = clampi(x, 0, grid_size - 1)
     z = clampi(z, 0, grid_size - 1)
+    ensure_cell(x, z)
     return heights[z * grid_size + x]
 
 
@@ -124,6 +209,7 @@ func vertex_height(x: int, z: int) -> float:
 func height_at(world_x: float, world_z: float) -> float:
     var x := clampi(int(floor(world_x / cell_size)), 0, grid_size - 1)
     var z := clampi(int(floor(world_z / cell_size)), 0, grid_size - 1)
+    ensure_cell(x, z)
     return heights[z * grid_size + x]
 
 
@@ -159,6 +245,7 @@ func deform(world_pos: Vector3, radius: float, depth: float) -> bool:
                 continue
             var falloff := 1.0 - d / radius
             var gidx := z * grid_size + x
+            ensure_cell(x, z)
             # mud: wet ground gives way more under the same load (M1.6)
             var eff_depth := depth * (1.0 + wetness * MUD_DEPTH_BONUS)
             var nh := raw_heights[gidx] - eff_depth * falloff * falloff

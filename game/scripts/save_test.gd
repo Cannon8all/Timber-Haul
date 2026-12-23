@@ -153,6 +153,10 @@ func _phase_verify() -> void:
 
 
 func _terrain_hash() -> int:
+    # Phase 1.9: the bigmap generates lazily; hash the DEFINED terrain (force
+    # generation once, then cached) so the hash measures the terrain, not the
+    # frame counter. First call pays the generation cost, later calls don't.
+    terrain.data.generate_all()
     var h := 5381
     for v in terrain.heights:
         h = ((h << 5) + h + int(round(v * 4.0))) & 0x7FFFFFFF

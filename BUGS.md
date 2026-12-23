@@ -69,3 +69,27 @@ RTX 3080, idle at spawn, measured with `TIMBER_DEBUG_STATS=1`:
 
 In-game, **F3** toggles the overlay (FPS, loaded chunks, rigid bodies,
 player position).
+## 1 km map frame rate (Phase 1.9, open)
+
+2026-12-23, RTX 3080, Vulkan Forward+, 1 km x 1 km map (15,625 chunks),
+198 chunks loaded at spawn, measured with `TIMBER_DEBUG_STATS=1`:
+
+- Windowed Vulkan: **38 FPS**; OpenGL3: 27; dummy driver (no GPU work):
+  145; headless: 145. Same build at the old 512 grid: 132 windowed.
+- Hiding the whole terrain node (meshes + far mesh + skirt) does NOT
+  recover the frame rate (still 38), and the CPU-side per-frame loops
+  profile at microseconds (`_update_streaming` 66 us/frame, bounded to
+  the load-radius box; interaction 3 us; HUD 0 us). Rebuild/deform
+  counters stay at zero after startup.
+- Conclusion so far: the cost is in the windowed present/GPU path and
+  scales with grid size, but is not attributable to any scene node we
+  own or to GDScript. Candidate suspects left: driver/compositor
+  interaction with the larger world bounds, or something in the engine's
+  per-frame GPU state. Needs a proper profiler pass (Nsight / Godot
+  monitor) before a fix; tracked here so the 1 km map ships with the
+  regression on record.
+- What Phase 1.9 did fix on the way: chunk nodes are now created on
+  first load and freed on unload (15,625 node triplets up front cost
+  FPS even unloaded), the streaming scan is bounded to the load-radius
+  box, and distant ground is ONE low-detail mesh (single draw call)
+  instead of per-chunk LOD meshes.

@@ -22,11 +22,12 @@ var game: TimberGame
 
 func build_terrain() -> void:
     game.terrain = VoxelTerrain.new()
-    # The big map: 512 cells @ 0.5 m = 256 m x 256 m (~64x the M1 area). The
-    # home 32 m box stays bit-identical to the M1 hill (tests/landmarks), the
-    # rest rolls into hills. Chunks grow to 16 so node count stays sane.
+    # The big map: 2000 cells @ 0.5 m = 1 km x 1 km (phase 1.9). The home
+    # 32 m box stays bit-identical to the M1 hill (tests/landmarks), the rest
+    # rolls into hills. Heights generate lazily per cell; chunks grow to 16
+    # so the node count stays sane (125 x 125 chunks).
     game.terrain.terrain_shape = "bigmap"
-    game.terrain.grid_size = 512
+    game.terrain.grid_size = 2000
     game.terrain.chunk_size = 16
     game.terrain.ground_texture = Tex.ground()   # fine world-space ground detail
     game.add_child(game.terrain)
