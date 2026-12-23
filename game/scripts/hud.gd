@@ -17,6 +17,7 @@ var _mill_rows: Label
 var _mill_hint: Label
 var _prompt: Label
 var _controls: Label
+var _tutorial: Label
 
 
 ## Phase 5.3 — context prompt: one line from interaction saying what is
@@ -24,6 +25,13 @@ var _controls: Label
 func set_prompt(text: String) -> void:
     if _prompt != null and _prompt.text != text:
         _prompt.text = text
+
+
+## Phase 5.4 — the first-job checklist line, top centre.
+func set_tutorial(text: String) -> void:
+    if _tutorial != null:
+        _tutorial.text = text
+        _tutorial.visible = text != ""
 
 
 func toggle_controls() -> void:
@@ -39,6 +47,18 @@ func build() -> void:
     hud_label.position = Vector2(12, 10)
     style_hud_text(hud_label)
     layer.add_child(hud_label)
+    # Phase 5.4 — first-job checklist, top centre
+    _tutorial = Label.new()
+    _tutorial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _tutorial.anchor_left = 0.5
+    _tutorial.anchor_right = 0.5
+    _tutorial.offset_left = -300.0
+    _tutorial.offset_right = 300.0
+    _tutorial.offset_top = 44.0
+    _tutorial.offset_bottom = 72.0
+    style_hud_text(_tutorial)
+    _tutorial.visible = false
+    layer.add_child(_tutorial)
     # Phase 5.3 — context prompt replaces the static controls block: one
     # line that tells the player the thing they can do right now. The full
     # table still exists behind F1 for anyone who wants it.

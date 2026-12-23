@@ -45,6 +45,8 @@ var upgrades: Node
 var jobs_board: Node
 ## Phase 5.2 — pause menu overlay (PROCESS_MODE_ALWAYS, see pause_menu.gd)
 var pause_menu: CanvasLayer
+## Phase 5.4 — the guided first job (see first_job.gd)
+var first_job: Node
 
 ## Economy state lives in economy.gd now. Forwarding properties keep the
 ## old API (game.money, game.logs, game.mill_zone, game.mill_pos,
@@ -95,6 +97,9 @@ func _ready() -> void:
     add_child(jobs_board)
     pause_menu = load("res://scripts/pause_menu.gd").new()
     add_child(pause_menu)
+    first_job = load("res://scripts/first_job.gd").new()
+    first_job.game = self
+    add_child(first_job)
     world.build_terrain()
     world.build_environment()
     world.build_walls()
