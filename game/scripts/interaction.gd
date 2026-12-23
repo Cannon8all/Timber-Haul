@@ -5,7 +5,7 @@ extends Node
 ## wheel trample, mission hooks, mouse look. Frame order matches the old
 ## single _physics_process in game.gd exactly.
 
-const MOUSE_SENS := 0.0025              ## radians per pixel of mouse motion
+var mouse_sens := 0.0025               ## radians per pixel (settings scale it)
 
 var game: TimberGame
 var _camera_pitch := 0.0
@@ -161,8 +161,8 @@ func look_input(event: InputEvent) -> void:
         if game.driving:
             return   # chase cam is fixed while driving; no free-look
         if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and game.player != null:
-            game.player.look_yaw -= event.relative.x * MOUSE_SENS
-            _camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENS, -1.15, 1.15)
+            game.player.look_yaw -= event.relative.x * mouse_sens
+            _camera_pitch = clampf(_camera_pitch - event.relative.y * mouse_sens, -1.15, 1.15)
             if game.camera != null:
                 game.camera.rotation.x = _camera_pitch
     elif event is InputEventMouseButton and event.pressed:

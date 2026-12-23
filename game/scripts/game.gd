@@ -110,6 +110,18 @@ func _ready() -> void:
     # economy is the source of truth for money now; relay it so external
     # listeners keep seeing game.money_changed.
     economy.money_changed.connect(func(amount: int) -> void: money_changed.emit(amount))
+    # Phase 5.1 — the menu hands over settings and a continue request;
+    # this runs last so the world, player and interaction all exist before
+    # a save overwrites them.
+    var menu_state := get_node_or_null("/root/MenuState")
+    if menu_state != null:
+        menu_state.load_cfg()
+        menu_state.apply_audio()
+        if interaction != null:
+            interaction.mouse_sens = 0.0025 * menu_state.mouse_sensitivity
+        if menu_state.continue_request:
+            menu_state.continue_request = false
+            save_system.load_game(menu_state.load_path)
     # Phase 0.4 — opt-in stdout stats for perf baselines: TIMBER_DEBUG_STATS=1
     # prints the overlay figures every 2 s during a normal run.
     if OS.get_environment("TIMBER_DEBUG_STATS") == "1":
