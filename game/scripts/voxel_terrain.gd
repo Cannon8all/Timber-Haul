@@ -28,6 +28,10 @@ signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 @export var load_radius: float = 100.0
 @export var unload_radius: float = 130.0
 @export var stream_budget_per_frame: int = 8
+## Phase 1.6 — beyond load_radius but inside draw_radius the ground renders
+## as a low-detail mesh (stride 2, no collision); beyond draw_radius it is
+## unloaded entirely.
+@export var draw_radius: float = 600.0
 ## Who to keep loaded around, set by the game each frame (player or tractor).
 var streaming_center := Vector3.ZERO
 
@@ -71,6 +75,7 @@ var _chunk_bodies: Array = []            ## StaticBody3D per chunk
 var _chunk_dirty: Array = []             ## bool per chunk
 var _chunk_indices: Dictionary = {}      ## cached static index arrays per chunk
 var _chunk_loaded: Array = []            ## bool per chunk: mesh + collision exist
+var _chunk_lod: Array = []               ## bool per chunk: low-detail mesh, no collision
 
 var _deform_queue: Array = []            ## (chunk_x, chunk_z) pairs pending rebuild
 
@@ -167,6 +172,7 @@ func _build_chunks() -> void:
             _chunk_bodies.append(body)
             _chunk_dirty.append(false)
             _chunk_loaded.append(false)
+            _chunk_lod.append(false)
             _chunk_indices[idx] = _make_chunk_indices()
 
 
@@ -182,8 +188,11 @@ func _init_streaming() -> void:
                 _load_chunk(cx, cz, true)
 
 
-## Phase 1.4 — per frame: load chunks that entered the radius (budgeted),
-## unload chunks that left the unload radius.
+## Phase 1.4/1.6 — per frame, three tiers by distance from the focus:
+##   d <= load_radius          full mesh + collision (upgrades from LOD)
+##   load_radius .. draw_radius low-detail mesh, no collision
+##   beyond draw_radius        unloaded (mesh + collision freed)
+## New builds are capped at stream_budget_per_frame.
 func _update_streaming() -> void:
     var side := float(chunk_size) * cell_size
     var focus := Vector2(streaming_center.x, streaming_center.z)
@@ -194,11 +203,28 @@ func _update_streaming() -> void:
             var c := Vector2((float(cx) + 0.5) * side, (float(cz) + 0.5) * side)
             var d := c.distance_to(focus)
             if d <= load_radius:
-                if not _chunk_loaded[idx] and budget > 0:
+                if _chunk_loaded[idx]:
+                    continue
+                if _chunk_lod[idx]:
+                    # Phase 1.6: approaching chunk upgrades to full detail
+                    _chunk_lod[idx] = false
+                    _chunk_loaded[idx] = true
+                    _chunk_dirty[idx] = true
+                    _rebuild_chunk(cx, cz)
+                elif budget > 0:
                     budget -= 1
                     _load_chunk(cx, cz)
-            elif d > unload_radius and _chunk_loaded[idx]:
-                _unload_chunk(idx)
+            elif d <= draw_radius:
+                if _chunk_loaded[idx]:
+                    # Phase 1.6: receding chunk downgrades to low detail
+                    _chunk_loaded[idx] = false
+                    _build_lod_chunk(cx, cz)
+                elif not _chunk_lod[idx] and budget > 0:
+                    budget -= 1
+                    _build_lod_chunk(cx, cz)
+            else:
+                if _chunk_loaded[idx] or _chunk_lod[idx]:
+                    _unload_chunk(idx)
 
 
 func _load_chunk(cx: int, cz: int, sync := false) -> void:
@@ -210,21 +236,38 @@ func _load_chunk(cx: int, cz: int, sync := false) -> void:
     _rebuild_chunk(cx, cz, sync)
 
 
+## Phase 1.6 — low-detail ground: coarse mesh, no collision shape.
+func _build_lod_chunk(cx: int, cz: int, sync := false) -> void:
+    var idx := cz * chunks_x + cx
+    if _chunk_loaded[idx]:
+        return
+    _chunk_lod[idx] = true
+    var req := _make_chunk_request(cx, cz, 2)
+    if sync or _worker == null or not _worker.is_started():
+        _apply_chunk_result(_compute_chunk_arrays(req))
+    else:
+        _req_mutex.lock()
+        _req_queue.append(req)
+        _req_mutex.unlock()
+
+
 func _unload_chunk(idx: int) -> void:
     _chunk_loaded[idx] = false
+    _chunk_lod[idx] = false
     (_chunk_meshes[idx] as MeshInstance3D).mesh = null
     var shape_node := (_chunk_bodies[idx] as StaticBody3D).get_child(0) as CollisionShape3D
     shape_node.shape = null
 
 
-## Static triangle indices for one chunk (never changes).
-func _make_chunk_indices() -> PackedInt32Array:
-    var n := chunk_size + 1
+## Static triangle indices for one chunk at the given vertex stride.
+func _make_chunk_indices(stride := 1) -> PackedInt32Array:
+    var q := chunk_size / stride
+    var n := q + 1
     var idx_arr := PackedInt32Array()
-    idx_arr.resize(chunk_size * chunk_size * 6)
+    idx_arr.resize(q * q * 6)
     var p := 0
-    for z in chunk_size:
-        for x in chunk_size:
+    for z in q:
+        for x in q:
             var a := z * n + x
             var b := a + 1
             var c := a + n
@@ -372,7 +415,7 @@ func _rebuild_chunk(cx: int, cz: int, sync := false) -> void:
 
 ## Phase 1.5 — snapshot the chunk's height/trample neighbourhood (cells
 ## x0-1 .. x0+n, clamped) so the worker never touches live data.
-func _make_chunk_request(cx: int, cz: int) -> Dictionary:
+func _make_chunk_request(cx: int, cz: int, stride := 1) -> Dictionary:
     var x0 := cx * chunk_size
     var z0 := cz * chunk_size
     var n := chunk_size + 1
@@ -388,9 +431,11 @@ func _make_chunk_request(cx: int, cz: int) -> Dictionary:
             var gidx := gzc * data.grid_size + gxc
             hs[vz * w + vx] = data.heights[gidx]
             tr[vz * w + vx] = data.trampled[gidx]
+    var idx_arr: PackedInt32Array = _chunk_indices[cz * chunks_x + cx] \
+        if stride == 1 else _make_chunk_indices(stride)
     return {"cx": cx, "cz": cz, "x0": x0, "z0": z0, "n": n, "cs": chunk_size,
-            "cell": cell_size, "w": w, "hs": hs, "tr": tr,
-            "idx": _chunk_indices[cz * chunks_x + cx]}
+            "cell": cell_size, "w": w, "hs": hs, "tr": tr, "stride": stride,
+            "idx": idx_arr}
 
 
 ## Phase 1.5 — pure chunk computation (no scene tree, no live data reads):
@@ -407,62 +452,70 @@ func _compute_chunk_arrays(req: Dictionary) -> Dictionary:
     var w: int = req["w"]
     var hs: PackedFloat32Array = req["hs"]
     var tr: PackedFloat32Array = req["tr"]
+    var stride: int = req["stride"]
 
     # --- vertices + normals + tint + UVs (global heights, so seams match) ---
+    # Phase 1.6: stride 2 samples every other vertex for the low-detail mesh.
+    var nv := int(cs / stride) + 1
     var verts := PackedVector3Array()
-    verts.resize(n * n)
+    verts.resize(nv * nv)
     var norms := PackedVector3Array()
-    norms.resize(n * n)
+    norms.resize(nv * nv)
     var cols := PackedColorArray()
-    cols.resize(n * n)
+    cols.resize(nv * nv)
     var uvs := PackedVector2Array()
-    uvs.resize(n * n)
-    for vz in n:
-        for vx in n:
-            var gx := x0 + vx
-            var gz := z0 + vz
+    uvs.resize(nv * nv)
+    for vz in nv:
+        for vx in nv:
+            var gx := x0 + vx * stride
+            var gz := z0 + vz * stride
             var h := _sq_vertex(hs, w, x0, z0, gx, gz)
-            verts[vz * n + vx] = Vector3(float(gx) * cell, h, float(gz) * cell)
+            verts[vz * nv + vx] = Vector3(float(gx) * cell, h, float(gz) * cell)
             var hx := _sq_vertex(hs, w, x0, z0, gx + 1, gz) - _sq_vertex(hs, w, x0, z0, gx - 1, gz)
             var hz := _sq_vertex(hs, w, x0, z0, gx, gz + 1) - _sq_vertex(hs, w, x0, z0, gx, gz - 1)
-            norms[vz * n + vx] = Vector3(-hx / (2.0 * cell), 1.0, -hz / (2.0 * cell)).normalized()
-            cols[vz * n + vx] = _terrain_tint_core(float(gx) * cell, float(gz) * cell, h,
+            norms[vz * nv + vx] = Vector3(-hx / (2.0 * cell), 1.0, -hz / (2.0 * cell)).normalized()
+            cols[vz * nv + vx] = _terrain_tint_core(float(gx) * cell, float(gz) * cell, h,
                     _sq_cell(tr, w, x0, z0, gx, gz))
             # world-space planar UVs so the ground detail texture tiles seamlessly
-            uvs[vz * n + vx] = Vector2(float(gx) * cell * 0.25, float(gz) * cell * 0.25)
+            uvs[vz * nv + vx] = Vector2(float(gx) * cell * 0.25, float(gz) * cell * 0.25)
 
-    # --- collision faces (same cells, trimesh) ---
+    # --- collision faces (same cells, trimesh); LOD ground has none ---
     # Phase 1.7: corners use the SAME averaged vertex heights as the mesh,
     # so collision matches the visible ground (no invisible steps or gaps).
     var faces := PackedVector3Array()
-    faces.resize(cs * cs * 6)
-    var p := 0
-    for z in cs:
-        for x in cs:
-            var gx := x0 + x
-            var gz := z0 + z
-            var p00 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz), float(gz) * cell)
-            var p10 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz), float(gz) * cell)
-            var p01 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz + 1), float(gz + 1) * cell)
-            var p11 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz + 1), float(gz + 1) * cell)
-            faces[p] = p00
-            faces[p + 1] = p01
-            faces[p + 2] = p10
-            faces[p + 3] = p10
-            faces[p + 4] = p01
-            faces[p + 5] = p11
-            p += 6
+    if stride == 1:
+        faces.resize(cs * cs * 6)
+        var p := 0
+        for z in cs:
+            for x in cs:
+                var gx := x0 + x
+                var gz := z0 + z
+                var p00 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz), float(gz) * cell)
+                var p10 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz), float(gz) * cell)
+                var p01 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz + 1), float(gz + 1) * cell)
+                var p11 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz + 1), float(gz + 1) * cell)
+                faces[p] = p00
+                faces[p + 1] = p01
+                faces[p + 2] = p10
+                faces[p + 3] = p10
+                faces[p + 4] = p01
+                faces[p + 5] = p11
+                p += 6
 
     return {"cx": req["cx"], "cz": req["cz"], "verts": verts, "norms": norms,
             "cols": cols, "uvs": uvs, "idx": req["idx"], "faces": faces,
-            "us": Time.get_ticks_usec() - t0}
+            "stride": stride, "us": Time.get_ticks_usec() - t0}
 
 
 ## Main thread only: turn a finished result into mesh + collision, and count it.
 func _apply_chunk_result(res: Dictionary) -> void:
     var idx: int = res["cz"] * chunks_x + res["cx"]
-    if not _chunk_loaded[idx]:
-        return   # unloaded while in flight: drop the stale result
+    var stride: int = res["stride"]
+    if stride == 1:
+        if not _chunk_loaded[idx]:
+            return   # unloaded/downgraded while in flight: drop stale result
+    elif not _chunk_lod[idx]:
+        return       # unloaded while in flight: drop stale LOD result
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = res["verts"]
@@ -473,13 +526,15 @@ func _apply_chunk_result(res: Dictionary) -> void:
     var am := ArrayMesh.new()
     am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
     (_chunk_meshes[idx] as MeshInstance3D).mesh = am
-
-    var shape := ConcavePolygonShape3D.new()
-    shape.set_faces(res["faces"])
-    # CRITICAL: concave shapes are single-sided by default; accept both sides.
-    shape.set_backface_collision_enabled(true)
-    var body: StaticBody3D = _chunk_bodies[idx]
-    (body.get_child(0) as CollisionShape3D).shape = shape
+    var shape_node := (_chunk_bodies[idx] as StaticBody3D).get_child(0) as CollisionShape3D
+    if stride == 1:
+        var shape := ConcavePolygonShape3D.new()
+        shape.set_faces(res["faces"])
+        # CRITICAL: concave shapes are single-sided by default; accept both sides.
+        shape.set_backface_collision_enabled(true)
+        shape_node.shape = shape
+    else:
+        shape_node.shape = null   # Phase 1.6: LOD ground carries no collision
 
     var dt: int = res["us"]
     rebuild_count += 1
