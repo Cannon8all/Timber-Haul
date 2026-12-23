@@ -26,6 +26,9 @@ var coop_peer_to_coop := {}
 var coop_client_ip := ""
 var shared_wood_total := 0
 var _coop_retry := 0.0
+var remote_marks := {}            # co-op pid -> marker node (Phase 8.2)
+var coop_my_pid := 0
+var _coop_send := 0.0
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -289,6 +292,10 @@ func _update_hud() -> void:
 
 func _physics_process(delta: float) -> void:
     _coop_reconnect(delta)   # Phase 8.4 — retry a dropped connection
+    _coop_send_position(delta)
+
+
+
     # Phase 1.4/3.1 — chunk streaming follows the player AND the tractor
     # (two focus centers) so the rig never parks or drives onto collision-less
     # chunks; terrain._process does the load/unload against these.
@@ -299,6 +306,64 @@ func _physics_process(delta: float) -> void:
     world.update_tree_swaps()
     interaction.frame(delta)
     hud.frame(delta)
+
+
+## Phase 8.2 — presence first: every 0.2 s the local logger sends where it
+## stands; clients ask the host to relay, the host tells everyone.
+func _coop_send_position(delta: float) -> void:
+    if not coop_active() or multiplayer.multiplayer_peer == null:
+        return
+    if multiplayer.multiplayer_peer.get_connection_status() \
+            != MultiplayerPeer.CONNECTION_CONNECTED:
+        return
+    _coop_send += delta
+    if _coop_send < 0.2 or player == null:
+        return
+    _coop_send = 0.0
+    var p := player.global_position
+    if coop_session != null:
+        for peer_id in coop_peer_to_coop:
+            if int(peer_id) != 1:
+                coop_player_show.rpc_id(int(peer_id), coop_my_pid, p.x, p.y, p.z)
+    elif coop_client_ip != "":
+        coop_player_pos.rpc_id(1, p.x, p.y, p.z)
+
+
+@rpc("any_peer")
+func coop_player_pos(x: float, y: float, z: float) -> void:
+    var sender := multiplayer.get_remote_sender_id()
+    if not coop_peer_to_coop.has(sender):
+        return
+    var pid := int(coop_peer_to_coop[sender])
+    _coop_show(pid, x, y, z)
+    for peer_id in coop_peer_to_coop:
+        # skip the sender (it knows where it is) and ourselves (we already
+        # show locally, and an RPC to yourself is not allowed)
+        if int(peer_id) != sender and int(peer_id) != 1:
+            coop_player_show.rpc_id(int(peer_id), pid, x, y, z)
+
+
+@rpc("any_peer")
+func coop_player_show(pid: int, x: float, y: float, z: float) -> void:
+    _coop_show(pid, x, y, z)
+
+
+## A remote logger: one flat-shaded box, because a co-op partner you can
+## see is worth more than a name in a list.
+func _coop_show(pid: int, x: float, y: float, z: float) -> void:
+    if not remote_marks.has(pid):
+        var mark := MeshInstance3D.new()
+        var bm := BoxMesh.new()
+        bm.size = Vector3(0.5, 1.6, 0.35)
+        mark.mesh = bm
+        var mat := StandardMaterial3D.new()
+        mat.albedo_color = Color(0.85, 0.30, 0.25)
+        mat.roughness = 0.9
+        mark.material_override = mat
+        add_child(mark)
+        remote_marks[pid] = mark
+        print("[coop] mark for pid=", pid, " on peer ", multiplayer.get_unique_id())
+    remote_marks[pid].global_position = Vector3(x, y + 0.9, z)
 
 
 ## Mouse look + save/load hotkeys. Mouse handling lives in interaction.gd;
@@ -526,6 +591,8 @@ func _coop_host() -> void:
     coop_session = Node.new()
     coop_session.set_script(load("res://scripts/coop_session.gd"))
     add_child(coop_session)
+    coop_my_pid = int(coop_session.join("Host"))
+    coop_peer_to_coop[1] = coop_my_pid
     multiplayer.peer_disconnected.connect(_coop_peer_left)
     print("[coop] HOST_LISTENING port=7777")
 

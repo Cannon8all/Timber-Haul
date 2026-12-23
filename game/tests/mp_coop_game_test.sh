@@ -30,6 +30,10 @@ for i in $(seq 1 20); do
     grep -q "HOST haul" /tmp/coop_host.log && break
     sleep 0.5
 done
+for i in $(seq 1 20); do
+    grep -q "mark for pid" /tmp/coop_host.log && grep -q "mark for pid" /tmp/coop_client.log && break
+    sleep 0.5
+done
 kill -9 $CLIENT_PID 2>/dev/null
 for i in $(seq 1 20); do
     grep -q "HOST left" /tmp/coop_host.log && break
@@ -40,5 +44,7 @@ ok=1
 grep -q "HOST join" /tmp/coop_host.log || { echo "FAIL: join not on host"; ok=0; }
 grep -q "HOST haul sender=.* total=3" /tmp/coop_host.log || { echo "FAIL: shared total never applied"; ok=0; }
 grep -q "WOOD total=3" /tmp/coop_client.log || { echo "FAIL: total never broadcast to client"; ok=0; }
-grep -q "HOST left roster=0" /tmp/coop_host.log || { echo "FAIL: drop not cleaned"; ok=0; }
+grep -q "HOST left roster=1" /tmp/coop_host.log || { echo "FAIL: drop not cleaned"; ok=0; }
+grep -q "mark for pid" /tmp/coop_host.log || { echo "FAIL: host never saw the partner"; ok=0; }
+grep -q "mark for pid" /tmp/coop_client.log || { echo "FAIL: client never saw the host"; ok=0; }
 [ "$ok" = "1" ] && echo "mp_coop_game_test: PASS" || exit 1
