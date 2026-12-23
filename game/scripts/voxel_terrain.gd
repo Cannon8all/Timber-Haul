@@ -76,6 +76,7 @@ var _chunk_dirty: Array = []             ## bool per chunk
 var _chunk_indices: Dictionary = {}      ## cached static index arrays per chunk
 var _chunk_loaded: Array = []            ## bool per chunk: mesh + collision exist
 var _chunk_lod: Array = []               ## bool per chunk: low-detail mesh, no collision
+var _chunk_modified: Array = []          ## bool per chunk: player-deformed (for saves)
 
 var _deform_queue: Array = []            ## (chunk_x, chunk_z) pairs pending rebuild
 
@@ -173,6 +174,7 @@ func _build_chunks() -> void:
             _chunk_dirty.append(false)
             _chunk_loaded.append(false)
             _chunk_lod.append(false)
+            _chunk_modified.append(false)
             _chunk_indices[idx] = _make_chunk_indices()
 
 
@@ -300,10 +302,13 @@ func _process(_delta: float) -> void:
 func deform(world_pos: Vector3, radius: float, depth: float) -> bool:
     deform_count += 1
     var changed := data.deform(world_pos, radius, depth)
+    var cx := int(floor(world_pos.x / cell_size))
+    var cz := int(floor(world_pos.z / cell_size))
+    var r_cells := int(ceil(radius / cell_size))
+    # Phase 1.8: raw heights move on every deform call (even sub-quantized),
+    # so mark the chunks modified for saving regardless of `changed`.
+    _mark_modified_around(cx, cz, r_cells)
     if changed:
-        var cx := int(floor(world_pos.x / cell_size))
-        var cz := int(floor(world_pos.z / cell_size))
-        var r_cells := int(ceil(radius / cell_size))
         _mark_dirty_around(cx, cz, r_cells)
     return changed
 
@@ -317,10 +322,11 @@ func rut(from: Vector3, to: Vector3, radius: float, depth: float) -> void:
 ## 0.2 visual step so a slow trample path recolours progressively.
 func trample(world_pos: Vector3, radius: float, amount: float) -> void:
     var changed := data.trample(world_pos, radius, amount)
+    var cx := int(floor(world_pos.x / cell_size))
+    var cz := int(floor(world_pos.z / cell_size))
+    var r_cells := int(ceil(radius / cell_size))
+    _mark_modified_around(cx, cz, r_cells)
     if changed:
-        var cx := int(floor(world_pos.x / cell_size))
-        var cz := int(floor(world_pos.z / cell_size))
-        var r_cells := int(ceil(radius / cell_size))
         _mark_dirty_around(cx, cz, r_cells)
 
 
@@ -375,6 +381,90 @@ func _mark_dirty_around(cx: int, cz: int, r_cells: int) -> void:
     for z in range(z0, z1 + 1):
         for x in range(x0, x1 + 1):
             _queue_chunk(x, z)
+
+
+## Phase 1.8 — record which chunks the player has touched (deform/trample),
+## so saves can carry only those instead of the whole heightfield.
+func _mark_modified_around(cx: int, cz: int, r_cells: int) -> void:
+    var x0 := clampi((cx - r_cells) / chunk_size, 0, chunks_x - 1)
+    var x1 := clampi((cx + r_cells) / chunk_size, 0, chunks_x - 1)
+    var z0 := clampi((cz - r_cells) / chunk_size, 0, chunks_z - 1)
+    var z1 := clampi((cz + r_cells) / chunk_size, 0, chunks_z - 1)
+    for z in range(z0, z1 + 1):
+        for x in range(x0, x1 + 1):
+            _chunk_modified[z * chunks_x + x] = true
+
+
+## Phase 1.8 — per-chunk snapshots (chunk_size+1)² of quantized heights,
+## raw accumulation buffer and trample mask for every modified chunk.
+func changed_chunks() -> Dictionary:
+    var out: Dictionary = {}
+    var cs := chunk_size
+    var n := cs + 1
+    for cz in chunks_z:
+        for cx in chunks_x:
+            var idx := cz * chunks_x + cx
+            if not _chunk_modified[idx]:
+                continue
+            var x0 := cx * chunk_size
+            var z0 := cz * chunk_size
+            var h := []
+            var raw := []
+            var tr := []
+            h.resize(n * n)
+            raw.resize(n * n)
+            tr.resize(n * n)
+            for vz in n:
+                for vx in n:
+                    var gxc := clampi(x0 + vx, 0, data.grid_size - 1)
+                    var gzc := clampi(z0 + vz, 0, data.grid_size - 1)
+                    var gidx := gzc * data.grid_size + gxc
+                    var p := vz * n + vx
+                    h[p] = data.heights[gidx]
+                    raw[p] = data.raw_heights[gidx]
+                    tr[p] = data.trampled[gidx]
+            out["%d,%d" % [cx, cz]] = {"h": h, "raw": raw, "tr": tr}
+    return out
+
+
+## Phase 1.8 — apply a changed-chunks save on top of the generated terrain
+## and rebuild the loaded chunks so meshes and collision match.
+func restore_chunks(d: Dictionary) -> void:
+    var cs := chunk_size
+    var n := cs + 1
+    for key in d:
+        var parts: Array = str(key).split(",")
+        if parts.size() != 2:
+            continue
+        var cx := int(parts[0])
+        var cz := int(parts[1])
+        if cx < 0 or cz < 0 or cx >= chunks_x or cz >= chunks_z:
+            continue
+        var sd: Dictionary = d[key]
+        var x0 := cx * chunk_size
+        var z0 := cz * chunk_size
+        var h: Array = sd.get("h", [])
+        var raw: Array = sd.get("raw", [])
+        var tr: Array = sd.get("tr", [])
+        if h.size() != n * n:
+            continue
+        for vz in n:
+            for vx in n:
+                var gxc := clampi(x0 + vx, 0, data.grid_size - 1)
+                var gzc := clampi(z0 + vz, 0, data.grid_size - 1)
+                var gidx := gzc * data.grid_size + gxc
+                var p := vz * n + vx
+                data.heights[gidx] = float(h[p])
+                if raw.size() == n * n:
+                    data.raw_heights[gidx] = float(raw[p])
+                if tr.size() == n * n:
+                    data.trampled[gidx] = float(tr[p])
+    for z in chunks_z:
+        for x in chunks_x:
+            var idx := z * chunks_x + x
+            _chunk_dirty[idx] = true
+            if _chunk_loaded[idx]:
+                _rebuild_chunk(x, z, true)
 
 
 func _queue_chunk(x: int, z: int) -> void:

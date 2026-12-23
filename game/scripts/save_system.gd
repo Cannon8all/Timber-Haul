@@ -4,7 +4,9 @@ extends Node
 ## of game.gd (no behavior change).
 
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 1
+## Phase 1.8 — v2 stores only player-modified terrain chunks instead of the
+## whole heightfield. v1 saves (full arrays) still load via the fallback.
+const SAVE_VERSION := 2
 
 var game: TimberGame
 
@@ -15,14 +17,8 @@ func v3_arr(v: Vector3) -> Array:
 
 ## Gather the whole game state into a JSON-serialisable dictionary.
 func collect_state() -> Dictionary:
-    var heights_arr := []
-    heights_arr.resize(game.terrain.heights.size())
-    for i in game.terrain.heights.size():
-        heights_arr[i] = game.terrain.heights[i]
-    var raw_arr := []
-    raw_arr.resize(game.terrain.raw_heights.size())
-    for i in game.terrain.raw_heights.size():
-        raw_arr[i] = game.terrain.raw_heights[i]
+    # Phase 1.8 — terrain: only chunks the player deformed/trampled are saved.
+    var terrain_chunks: Dictionary = game.terrain.changed_chunks()
 
     var trees_arr: Array = []
     for t in game.trees:
@@ -67,8 +63,7 @@ func collect_state() -> Dictionary:
     return {
         "version": SAVE_VERSION,
         "money": game.economy.money,
-        "terrain_heights": heights_arr,
-        "terrain_raw": raw_arr,
+        "terrain_chunks": terrain_chunks,
         "trees": trees_arr,
         "player": player_d,
         "tractor": tractor_d,
@@ -116,6 +111,12 @@ func load_game(path: String = SAVE_PATH) -> bool:
 
 
 func restore_terrain(d: Dictionary) -> void:
+    var chunks: Variant = d.get("terrain_chunks", null)
+    if chunks is Dictionary:
+        # Phase 1.8 — v2 save: changed chunks only, on top of generated terrain.
+        game.terrain.restore_chunks(chunks)
+        return
+    # v1 fallback: whole-heightfield arrays.
     var ha: Array = d.get("terrain_heights", [])
     var ra: Array = d.get("terrain_raw", [])
     if ha.size() != game.terrain.heights.size() or ra.size() != game.terrain.raw_heights.size():
