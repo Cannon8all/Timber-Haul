@@ -58,7 +58,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT, sp := "pine") -> 
 
     var body := RigidBody3D.new()
     body.collision_layer = 2   # trees don't collide with each other
-    body.collision_mask = 1    # ...but do hit terrain
+    body.collision_mask = 1 | 4 | 8  # terrain + logs + trailer (phase 3.4)
     body.mass = trunk_mass
     body.can_sleep = true
 

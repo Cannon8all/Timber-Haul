@@ -23,7 +23,7 @@ func _ready() -> void:
     # so a yank at the hitch pitches instead of rolling.
     mass = 500.0
     collision_layer = 8            # logs rest on it, tractor never shoves it
-    collision_mask = 1             # terrain only
+    collision_mask = 1 | 2 | 4  # terrain + trunks + logs (phase 3.4)
     center_of_mass_mode = VehicleBody3D.CENTER_OF_MASS_MODE_CUSTOM
     center_of_mass = Vector3(0, 0.1, 0)
     for i in 4:
