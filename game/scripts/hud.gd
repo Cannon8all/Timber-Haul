@@ -9,6 +9,8 @@ var hud_label: Label
 var _debug_label: Label                    ## F3 overlay (phase 0.4)
 var _debug_overlay := false
 var _debug_tick := 0.0
+var toast_label: Label                     ## Phase 3.5 service toast
+var toast_timer := 0.0
 
 
 func build() -> void:
@@ -23,6 +25,7 @@ func build() -> void:
     help.text = ("WASD — walk / drive      Mouse — look  (click to capture, ESC or right-click to free)\n" \
         + "Hold E at a tree — cut it      F — pick up / load a log      Q — drop / unload\n" \
         + "T — get in / out of the tractor      G — winch      F5 — save      F9 — load\n" \
+        + "H — hitch / unhitch trailer      R — flip recovery      B — tow home ($30)\n" \
         + "Goal: cut timber, load the trailer, drive it to the mill ($25/log). Missions pay extra.")
     help.anchor_left = 0.0
     help.anchor_top = 1.0
@@ -55,6 +58,18 @@ func build() -> void:
     layer.add_child(_debug_label)
     game.economy.money_changed.connect(func(_a: int) -> void: update())
     game.player.logs_changed.connect(func(_c: int) -> void: update())
+    # Phase 3.5 — transient service toast (hitch, flip recovery, tow home)
+    toast_label = Label.new()
+    toast_label.anchor_left = 0.5
+    toast_label.anchor_right = 0.5
+    toast_label.offset_left = -300.0
+    toast_label.offset_right = 300.0
+    toast_label.offset_top = 120.0
+    toast_label.offset_bottom = 160.0
+    toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    toast_label.visible = false
+    style_hud_text(toast_label)
+    layer.add_child(toast_label)
     update()
 
 
@@ -82,6 +97,19 @@ func frame(delta: float) -> void:
         if _debug_tick >= 0.25:
             _debug_tick = 0.0
             _debug_label.text = debug_stats_text()
+    if toast_timer > 0.0:
+        toast_timer -= delta
+        if toast_timer <= 0.0 and toast_label != null:
+            toast_label.visible = false
+
+
+## Phase 3.5 — show a short service message for three seconds.
+func toast(text: String) -> void:
+    if toast_label == null:
+        return
+    toast_label.text = text
+    toast_label.visible = true
+    toast_timer = 3.0
 
 
 func toggle_debug() -> void:

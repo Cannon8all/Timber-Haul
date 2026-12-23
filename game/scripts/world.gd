@@ -144,15 +144,8 @@ func spawn_tractor_and_trailer() -> void:
     game.trailer.global_position = Vector3(22, h2 + 0.7, 31.8)
     # Phase 3.2: hinge hitch — locks distance, roll and pitch, allows the
     # yaw a trailer needs. Axis = node local Z, so the node lies on its back.
-    var hitch := HingeJoint3D.new()
-    hitch.node_a = game.tractor.get_path()
-    hitch.node_b = game.trailer.get_path()
-    hitch.position = Vector3(22, h1 + 1.05, 30.4)   # tractor rear / trailer front
-    hitch.rotation_degrees = Vector3(-90, 0, 0)
-    hitch.set("angular_limit/enable", true)
-    hitch.set("angular_limit/lower", -0.8)
-    hitch.set("angular_limit/upper", 0.8)
-    game.add_child(hitch)
+    # (game.make_hitch() owns creation so H can re-hook it later.)
+    game.make_hitch()
 
 
 func build_mill() -> void:

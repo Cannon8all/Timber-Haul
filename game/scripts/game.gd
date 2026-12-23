@@ -19,6 +19,9 @@ var player: Player
 var camera: Camera3D
 var tractor: Tractor
 var trailer: Trailer
+## Phase 3.2/3.5 — the hinge between tractor and trailer; null while
+## unhitched. Recreated by make_hitch() once both bodies are in place.
+var hitch: HingeJoint3D
 
 ## Driving (T key): the player hops into the tractor, tows the trailer and
 ## wrecks the grass into a dirt trail wherever the wheels go.
@@ -209,3 +212,117 @@ func _unhandled_input(event: InputEvent) -> void:
         load_game()
     elif event is InputEventKey and event.pressed and event.keycode == KEY_F3:
         hud.toggle_debug()
+    elif event is InputEventKey and event.pressed and not event.echo:
+        match event.keycode:
+            KEY_H:
+                toggle_hitch()
+            KEY_R:
+                flip_recover()
+            KEY_B:
+                tow_home()
+
+
+## Phase 3.5 — (re)create the hinge between tractor and trailer. The anchor
+## is world-space at creation, so this only makes sense once both bodies
+## sit where they should.
+func make_hitch() -> void:
+    if hitch != null and is_instance_valid(hitch):
+        return
+    hitch = HingeJoint3D.new()
+    hitch.node_a = tractor.get_path()
+    hitch.node_b = trailer.get_path()
+    hitch.position = (tractor.global_position + trailer.global_position) * 0.5 \
+        + Vector3(0, 0.35, 0)
+    hitch.rotation_degrees = Vector3(-90, 0, 0)
+    hitch.set("angular_limit/enable", true)
+    hitch.set("angular_limit/lower", -0.8)
+    hitch.set("angular_limit/upper", 0.8)
+    add_child(hitch)
+
+
+## Phase 3.5 — H: connect or disconnect the trailer at the hitch.
+func toggle_hitch() -> void:
+    if trailer == null:
+        return
+    if player.global_position.distance_to(trailer.global_position) > 4.0:
+        hud.toast("Walk closer to the trailer to work the hitch.")
+        return
+    if hitch != null and is_instance_valid(hitch):
+        remove_child(hitch)
+        hitch.free()
+        hitch = null
+        hud.toast("Trailer unhitched.")
+        print("[game] trailer unhitched")
+    else:
+        make_hitch()
+        hud.toast("Trailer hitched.")
+        print("[game] trailer hitched")
+
+
+## Phase 3.5 — R: free manual flip recovery. Rotates the rig's up axis back
+## to world up with a pure torque couple; the hinge drags a hitched trailer
+## along, so only the tractor needs the impulse while hitched.
+func flip_recover() -> void:
+    var fixed := _right_up(tractor)
+    if hitch == null or not is_instance_valid(hitch):
+        _right_up(trailer)
+    hud.toast("Rig righted." if fixed else "Already upright.")
+
+
+func _right_up(body: RigidBody3D) -> bool:
+    if body == null or not is_instance_valid(body):
+        return false
+    var up: Vector3 = body.global_transform.basis.y
+    if up.dot(Vector3.UP) > 0.95:
+        return false
+    body.angular_velocity = Vector3.ZERO
+    body.linear_velocity = Vector3.ZERO
+    # rotate the whole basis about the world axis that maps the current up
+    # onto world up; a plain cross product degenerates when the rig is
+    # exactly on its roof, so fall back to the body's own right axis
+    var axis := up.cross(Vector3.UP)
+    if axis.length() < 0.05:
+        axis = body.global_transform.basis.x.cross(Vector3.UP)
+    if axis.length() < 0.05:
+        axis = Vector3.RIGHT
+    axis = axis.normalized()
+    var angle := up.angle_to(Vector3.UP)
+    var rot := Basis(axis, angle) * body.global_transform.basis
+    var pos := body.global_position
+    pos.y += 0.2   # clear the roof it was resting on
+    body.global_transform = Transform3D(rot, pos)
+    return true
+
+
+## Phase 3.5 — B: paid tow home. The rig and its load are placed upright at
+## the mill yard for $30; a hitched trailer stays hitched, an unhitched one
+## gets re-hooked on arrival.
+const TOW_FEE := 30
+
+
+func tow_home() -> void:
+    if economy.money < TOW_FEE:
+        hud.toast("Not enough cash for the tow home ($%d)." % TOW_FEE)
+        return
+    economy.money -= TOW_FEE
+    var h: float = terrain.height_at(economy.mill_pos.x, economy.mill_pos.y)
+    var before: Vector3 = trailer.global_position
+    var yaw := tractor.global_rotation.y
+    tractor.global_position = Vector3(economy.mill_pos.x, h + 0.7, economy.mill_pos.y)
+    tractor.global_rotation = Vector3(0, yaw, 0)
+    tractor.linear_velocity = Vector3.ZERO
+    tractor.angular_velocity = Vector3.ZERO
+    var fwd := -tractor.global_transform.basis.z
+    trailer.global_position = tractor.global_position - fwd * 3.15
+    trailer.global_position.y = h + 0.7
+    trailer.global_rotation = Vector3(0, yaw, 0)
+    trailer.linear_velocity = Vector3.ZERO
+    trailer.angular_velocity = Vector3.ZERO
+    var delta: Vector3 = trailer.global_position - before
+    for log in trailer.loaded_logs:
+        if is_instance_valid(log):
+            log.global_position += delta
+    if hitch == null or not is_instance_valid(hitch):
+        make_hitch()
+    hud.toast("Towed home for $%d." % TOW_FEE)
+    print("[game] tow home for $%d" % TOW_FEE)

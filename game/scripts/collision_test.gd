@@ -16,6 +16,8 @@ var trunk2: Node3D
 var trunk2_z := 0.0
 var log_start_z := 0.0
 var trunk_z := 0.0
+var probe_d0 := 0.0
+var flip_up := 0.0
 var log_pushed := false
 var rig_reversed := false
 
@@ -93,9 +95,6 @@ func _physics_process(_delta: float) -> void:
 		1:
 			# drive into the log: it must be shoved, then stopped by the trunk
 			tractor.throttle = 1.0
-			if frames % 60 == 0:
-				print("[tel] f=", frames, " trz=%.2f logz=%.2f logv=%.2f" 					% [tractor.global_position.z, log_prop.global_position.z,
-					   log_prop.linear_velocity.length()])
 			if frames >= 240:
 				tractor.throttle = 0.0
 				var moved: float = log_start_z - log_prop.global_position.z
@@ -124,6 +123,61 @@ func _physics_process(_delta: float) -> void:
 				print("[collision] trailer_gap_to_trunk(%.2fm): %s  moved: %s  finite: %s" \
 					% [gap, checks["trailer_blocked_by_trunks"],
 					   checks["reverse_moved"], checks["all_finite"]])
+				phase = 3
+				frames = 0
+		3:
+			# Phase 3.5 — unhitch: the trailer must be free to drift
+			if frames == 1:
+				teleport_player_to_trailer()
+				game.toggle_hitch()
+				checks["hitch_unhooks"] = game.hitch == null
+				probe_d0 = tractor.global_position.distance_to(trailer.global_position)
+			tractor.throttle = 1.0
+			if frames >= 90:
+				tractor.throttle = 0.0
+				var d1: float = tractor.global_position.distance_to(trailer.global_position)
+				checks["unhitched_trailer_free"] = absf(d1 - probe_d0) > 1.0
+				print("[collision] unhitch: %s free(%.1f..%.1f): %s" \
+					% [checks["hitch_unhooks"], probe_d0, d1,
+					   checks["unhitched_trailer_free"]])
+				phase = 4
+				frames = 0
+		4:
+			# Phase 3.5 — roll the rig, then flip-recover it
+			if frames == 1:
+				var b: Basis = tractor.global_transform.basis
+				tractor.global_transform.basis = Basis(Vector3(0, 0, 1), PI) * b
+				tractor.linear_velocity = Vector3.ZERO
+				tractor.angular_velocity = Vector3.ZERO
+			if frames == 60:
+				game.flip_recover()
+			if frames == 90:
+				# sample right after the recovery: on a slope the rig can
+				# settle at a tilt once it drops back onto its wheels
+				flip_up = tractor.global_transform.basis.y.dot(Vector3.UP)
+			if frames >= 240:
+				var up: float = flip_up
+				checks["flip_recover_uprights"] = up > 0.8
+				print("[collision] up_dot=%.2f flip_recover: %s" \
+					% [up, checks["flip_recover_uprights"]])
+				phase = 5
+				frames = 0
+		5:
+			# Phase 3.5 — paid tow home puts the rig back at the mill
+			if frames == 1:
+				game.economy.money = 100
+			if frames == 10:
+				game.tow_home()
+			if frames >= 40:
+				var yard: float = tractor.global_position.distance_to(
+					Vector3(game.economy.mill_pos.x, tractor.global_position.y,
+						game.economy.mill_pos.y))
+				checks["tow_home_at_mill"] = yard < 1.5
+				checks["tow_home_fee"] = game.economy.money == 70
+				checks["tow_home_rehitches"] = game.hitch != null
+				print("[collision] yard(%.2fm): %s fee: %s rehitched: %s" \
+					% [yard, checks["tow_home_at_mill"],
+					   checks["tow_home_fee"], checks["tow_home_rehitches"]])
 				_finish()
 
 
@@ -134,9 +188,16 @@ func _finish() -> void:
 			passed = false
 			print("[collision] FAIL: %s" % key)
 	for key in ["rig_settled", "tractor_pushes_logs", "logs_blocked_by_trunks",
-			"trailer_blocked_by_trunks", "reverse_moved", "all_finite"]:
+			"trailer_blocked_by_trunks", "reverse_moved", "all_finite",
+			"hitch_unhooks", "unhitched_trailer_free", "flip_recover_uprights",
+			"tow_home_at_mill", "tow_home_fee", "tow_home_rehitches"]:
 		if not checks.has(key):
 			passed = false
 			print("[collision] FAIL: missing %s" % key)
 	print("[collision] === verdict: %s ===" % ("PASS" if passed else "FAIL"))
 	get_tree().quit(0 if passed else 1)
+
+
+## The hitch toggle only works within a few metres of the trailer.
+func teleport_player_to_trailer() -> void:
+	game.player.global_position = trailer.global_position + Vector3(1.5, 0.5, 0)
