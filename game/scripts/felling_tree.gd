@@ -23,6 +23,17 @@ var cut_elapsed_s: float = -1.0             ## seconds from cut to felled
 var fall_dir: Vector3 = Vector3.RIGHT     ## world-space fall direction once cut
 var notch_dir: Vector3 = Vector3.ZERO     ## Phase 2.5: direction the notch aims
 var has_notch: bool = false               ## Phase 2.5: notch cut made
+var species: String = "pine"              ## Phase 2.7: looks + log price
+const CANOPY_COLORS := {
+    "pine": Color(0.11, 0.32, 0.13),
+    "birch": Color(0.33, 0.46, 0.17),
+    "oak": Color(0.09, 0.27, 0.10),
+}
+const TRUNK_TINTS := {
+    "pine": Color(1.0, 1.0, 1.0),
+    "birch": Color(0.92, 0.86, 0.78),
+    "oak": Color(0.72, 0.62, 0.50),
+}
 var _origin: Vector3
 var _fall_dir: Vector3 = Vector3.RIGHT
 var _trunk: RigidBody3D
@@ -38,7 +49,8 @@ const STUMP := 0.8                          ## metres left behind as a stump stu
 var buck_points := PackedFloat32Array()     ## distances along the trunk, metres
 
 
-func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
+func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT, sp := "pine") -> void:
+    species = sp if WoodSpecies.is_valid(sp) else "pine"
     _origin = origin
     _fall_dir = fall_dir.normalized()
     position = origin
@@ -60,7 +72,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
 
     # visible trunk + canopy riding the same body
     var trunk_mat := StandardMaterial3D.new()
-    trunk_mat.albedo_color = Color.WHITE
+    trunk_mat.albedo_color = TRUNK_TINTS[species]
     trunk_mat.roughness = 1.0
     trunk_mat.albedo_texture = Tex.bark()
     var tm := MeshInstance3D.new()
@@ -80,7 +92,7 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT) -> void:
     cone.height = _trunk_height * 0.34
     canopy.mesh = cone
     var canopy_mat := StandardMaterial3D.new()
-    canopy_mat.albedo_color = Color(0.11, 0.32, 0.13)
+    canopy_mat.albedo_color = CANOPY_COLORS[species]
     canopy_mat.roughness = 1.0
     canopy_mat.albedo_texture = Tex.leaves()
     canopy.material_override = canopy_mat
@@ -154,7 +166,7 @@ func buck_cut(aim: Vector3) -> LogProp:
     var log := LogProp.new()
     var par: Node = get_parent()
     if par != null and par.get("logs") != null:
-        log.value = par.LOG_VALUE
+        log.value = WoodSpecies.log_value(species)   # Phase 2.7: price by species
         par.logs.append(log)
         par.add_child(log)
     else:

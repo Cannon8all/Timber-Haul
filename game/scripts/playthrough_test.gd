@@ -18,6 +18,7 @@ var checks := {}
 
 var money_before_mission := 0
 var money_at_save := 0
+var carried_value := 0   # Phase 2.7: value of the log we hauled to the mill
 var player_pos_at_save := Vector3.ZERO
 
 
@@ -117,6 +118,7 @@ func _phase_pickup() -> void:
         _finish()
         return
     _stand_near(log0)
+    carried_value = log0.value   # Phase 2.7: species-priced, not flat
     var got := player.try_pickup_log()
     checks["log_pickup"] = got and player.carried_logs.size() == 1
     print("[play] fell+load: logs=%d pickup=%s carried=%d" \
@@ -129,10 +131,10 @@ func _phase_deliver() -> void:
     if frames < 10:
         _teleport_to_mill()
         return
-    checks["mill_sold"] = game.money == game.LOG_VALUE
+    checks["mill_sold"] = game.money == carried_value   # Phase 2.7
     checks["carried_emptied"] = player.carried_logs.is_empty()
     print("[play] mill: money=$%d (expect $%d) carried_emptied=%s" \
-        % [game.money, game.LOG_VALUE, checks["carried_emptied"]])
+        % [game.money, carried_value, checks["carried_emptied"]])
     _goto(5)
 
 

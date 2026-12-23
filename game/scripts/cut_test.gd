@@ -65,6 +65,9 @@ func _ready():
     _check(t.buck_cut(t.buck_point(1.0)) != null, "second buck makes a log")
     _check(game.logs.size() == logs_before + 2, "bucked logs joined the economy list")
     _check(t.buck_points.size() == 2, "buck points recorded on the tree")
+    var last_log: LogProp = game.logs[game.logs.size() - 1]
+    _check(last_log.value == WoodSpecies.log_value(t.species),
+            "bucked log is priced by its species")
 
     print("[cut] === Phase 2.5 verdict: ", "PASS" if all_ok else "FAIL", " ===")
     get_tree().quit(0 if all_ok else 1)

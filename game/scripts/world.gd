@@ -106,8 +106,11 @@ func spawn_trees() -> void:
         game.add_child(t)  # in-tree BEFORE build() so joint paths resolve
         var pos := Vector3(TREE_SPOTS[i % TREE_SPOTS.size()].x, 0, TREE_SPOTS[i % TREE_SPOTS.size()].y)
         pos.y = game.terrain.height_at(pos.x, pos.z)
-        t.build(pos)
-        t.tree_id = TimberForest.id_for_position(Vector2(pos.x, pos.z))
+        var id := TimberForest.id_for_position(Vector2(pos.x, pos.z))
+        var sp := WoodSpecies.species_for_id(id)
+        t.build(pos, Vector3.RIGHT, sp)
+        t.tree_id = id
+        t.species = sp
         game.trees.append(t)
 
 
@@ -298,6 +301,11 @@ func spawn_forest() -> void:
         var warm := float(i * 17 % 100) / 100.0               # 0..1 hue drift
         var col := Color(0.11 * v * (0.85 + warm * 0.35), 0.31 * v,
                 0.13 * v * (1.05 - warm * 0.3))
+        # Phase 2.7 — species tints the scatter canopy (birch lighter, oak darker)
+        var tint: float = {"pine": 1.0, "birch": 1.35, "oak": 0.8}.get(
+                WoodSpecies.species_for_id(forest.ids[i]), 1.0)
+        col = Color(clamp(col.r * tint, 0.0, 1.0), clamp(col.g * tint, 0.0, 1.0),
+                clamp(col.b * tint, 0.0, 1.0))
         lmm.set_instance_color(i, col)
         umm.set_instance_color(i, col)
 
@@ -345,8 +353,10 @@ func update_tree_swaps() -> void:
         t.trunk_mass = 60.0
         game.add_child(t)   # in-tree BEFORE build() so joint paths resolve
         var p: Vector2 = game.forest.spots[i]
-        t.build(Vector3(p.x, game.terrain.height_at(p.x, p.y), p.y))
         t.tree_id = game.forest.ids[i]
+        t.species = WoodSpecies.species_for_id(t.tree_id)
+        t.build(Vector3(p.x, game.terrain.height_at(p.x, p.y), p.y),
+                Vector3.RIGHT, t.species)
         game.trees.append(t)
         forest_swaps[i] = t
         _hide_forest_instance(i)

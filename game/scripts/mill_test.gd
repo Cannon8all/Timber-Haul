@@ -13,6 +13,8 @@ var target: FellingTree
 var frames := 0
 var phase := 0
 var total_logs := 0
+var total_value := 0      # Phase 2.7: sum of species-priced log values
+var first_log_value := 0  # Phase 2.7: value of the first delivered log
 var checks := {}
 
 
@@ -90,6 +92,11 @@ func _phase_logs_spawned() -> void:
         return
     total_logs = game.logs.size()
     checks["logs_spawned"] = total_logs >= 2
+    var tv := 0   # Phase 2.7: log values are species-priced, not flat
+    for l in game.logs:
+        if is_instance_valid(l):
+            tv += l.value
+    total_value = tv
     print("[mill] logs_spawned: %s (n=%d)" % [total_logs >= 2, total_logs])
     _goto(3)
 
@@ -107,6 +114,7 @@ func _phase_pickup_one() -> void:
         _finish()
         return
     _stand_near(log0)
+    first_log_value = log0.value
     var got := player.try_pickup_log()
     checks["log_pickup"] = got and player.carried_logs.size() == 1
     var cp_dist := 99.0
@@ -122,7 +130,7 @@ func _phase_deliver_one() -> void:
     if frames < 10:  # keep the player pinned in the zone while the physics
         _teleport_to_mill()  # server catches up with the teleported position
         return
-    var expect: int = game.LOG_VALUE
+    var expect: int = first_log_value   # Phase 2.7: species-priced, not flat
     checks["money_after_first_delivery"] = game.money == expect
     checks["hud_shows_money"] = game.hud_label.text.contains("$%d" % expect)
     checks["carried_emptied"] = player.carried_logs.is_empty()
@@ -152,7 +160,7 @@ func _phase_deliver_rest() -> void:
     if frames < 10:
         _teleport_to_mill()
         return
-    var expect: int = total_logs * game.LOG_VALUE
+    var expect: int = total_value   # Phase 2.7: species-priced, not flat
     checks["final_money_correct"] = game.money == expect
     checks["final_hud_correct"] = game.hud_label.text.contains("$%d" % expect)
     checks["all_delivered"] = player.carried_logs.is_empty()

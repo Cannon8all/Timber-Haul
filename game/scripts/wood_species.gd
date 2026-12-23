@@ -35,3 +35,10 @@ static func apply_to_log(log: Node, species: String) -> void:
     if log == null:
         return
     log.set("value", log_value(species))
+
+
+## Deterministic species for a stable tree id: the same tree is always the
+## same species across sessions and saves (Phase 2.7).
+static func species_for_id(id: int) -> String:
+    var keys := all_species()
+    return String(keys[absi(id) % keys.size()])
