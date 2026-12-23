@@ -45,6 +45,7 @@ func _ready() -> void:
     col.position = Vector3(0, 0.85, 0)
     add_child(col)
     collision_mask = 1 | 2  # terrain + trunks (phase 2.4: trees are solid)
+    _build_body()
     # log carry point: in front of the player, chest height
     carry_point = Node3D.new()
     carry_point.name = "CarryPoint"
@@ -111,6 +112,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_cut(delta: float) -> void:
+    if _saw != null:
+        _saw.visible = cutting or cut_target != null
     var want := cutting
     if not want and InputMap.has_action("cut"):
         want = Input.is_action_pressed("cut")
@@ -245,3 +248,56 @@ func _ensure_actions() -> void:
         var ev := InputEventKey.new()
         ev.physical_keycode = defs[action]
         InputMap.action_add_event(action, ev)
+
+## Phase 7.2 — the logger in flat-shaded low-poly: a boxy body, a round
+## head, and the saw in the hand that appears while cutting.
+var _saw: Node3D
+
+
+func _build_body() -> void:
+    var paint := StandardMaterial3D.new()
+    paint.albedo_color = Color(0.35, 0.42, 0.55)   # work jacket
+    paint.roughness = 0.9
+    var skin := StandardMaterial3D.new()
+    skin.albedo_color = Color(0.78, 0.60, 0.45)
+    skin.roughness = 0.9
+    var torso := MeshInstance3D.new()
+    var tb := BoxMesh.new()
+    tb.size = Vector3(0.42, 0.55, 0.26)
+    torso.mesh = tb
+    torso.material_override = paint
+    torso.position = Vector3(0, 1.05, 0)
+    add_child(torso)
+    var head := MeshInstance3D.new()
+    var hb := SphereMesh.new()
+    hb.radius = 0.16
+    hb.height = 0.32
+    head.mesh = hb
+    head.material_override = skin
+    head.position = Vector3(0, 1.50, 0)
+    add_child(head)
+    # the saw: blade + handle, hidden until the cut starts
+    _saw = Node3D.new()
+    _saw.position = Vector3(0.34, 1.05, -0.25)
+    add_child(_saw)
+    var blade_mat := StandardMaterial3D.new()
+    blade_mat.albedo_color = Color(0.75, 0.76, 0.78)
+    blade_mat.metallic = 0.6
+    blade_mat.roughness = 0.4
+    var blade := MeshInstance3D.new()
+    var bm := BoxMesh.new()
+    bm.size = Vector3(0.06, 0.10, 0.85)
+    blade.mesh = bm
+    blade.material_override = blade_mat
+    blade.position = Vector3(0, 0, -0.45)
+    _saw.add_child(blade)
+    var handle_mat := StandardMaterial3D.new()
+    handle_mat.albedo_color = Color(0.72, 0.20, 0.12)
+    handle_mat.roughness = 0.8
+    var handle := MeshInstance3D.new()
+    var hm := BoxMesh.new()
+    hm.size = Vector3(0.09, 0.16, 0.22)
+    handle.mesh = hm
+    handle.material_override = handle_mat
+    _saw.add_child(handle)
+    _saw.visible = false

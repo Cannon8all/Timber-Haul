@@ -98,6 +98,18 @@ func build(origin: Vector3, fall_dir: Vector3 = Vector3.RIGHT, sp := "pine") -> 
     canopy.material_override = canopy_mat
     canopy.position = Vector3(0, _trunk_height * 0.5, 0)
     body.add_child(canopy)
+    # Phase 7.2 — three stacked tiers instead of one cone: the silhouette
+    # reads as a conifer from across the valley, flat-shaded like the rest
+    for tier in 2:
+        var tier_cone := CylinderMesh.new()
+        tier_cone.top_radius = 0.03
+        tier_cone.bottom_radius = base_radius * (2.9 - float(tier) * 0.9)
+        tier_cone.height = _trunk_height * 0.26
+        var tier_node := MeshInstance3D.new()
+        tier_node.mesh = tier_cone
+        tier_node.material_override = canopy_mat
+        tier_node.position = Vector3(0, _trunk_height * (0.18 + float(tier) * 0.15), 0)
+        canopy.add_child(tier_node)
     _canopy_node = canopy
 
     # base slightly sunk so the stump reads planted, not floating

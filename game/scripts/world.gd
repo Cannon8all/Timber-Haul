@@ -251,6 +251,25 @@ func build_mill() -> void:
 ## M1.4 farm shack: the home base / spawn landmark, just behind the player
 ## start (they face north toward the trees; the shack is "home" to the south).
 ## Placeholder cabin — wooden box + prism roof — with solid collision.
+    # Phase 7.2 — a log pile stacked beside the shed, the way a working
+    # mill looks: delivered timber waiting their turn on the blade
+    var pile_mat := StandardMaterial3D.new()
+    pile_mat.albedo_color = Color(0.45, 0.30, 0.15)
+    pile_mat.roughness = 1.0
+    for i in 4:
+        var lm := MeshInstance3D.new()
+        var lc := CylinderMesh.new()
+        lc.height = 2.4
+        lc.top_radius = 0.22
+        lc.bottom_radius = 0.22
+        lm.mesh = lc
+        lm.material_override = pile_mat
+        lm.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+        game.add_child(lm)
+        lm.global_position = mill.global_position + Vector3(
+                3.2 + float(i % 2) * 0.5, 0.28 + float(i / 2) * 0.44, -2.0)
+
+
 func build_shack() -> void:
     var sx := 180.0   # MAP.md farm, shack just behind the spawn
     var sz := 187.0
@@ -292,6 +311,19 @@ func build_shack() -> void:
 ## 256 m map (thousands of trees, three draw nodes total). Placement is
 ## grid-jittered (O(n), no pairwise spacing check) with a noise-driven density
 ## so there are natural clearings and thickets. The home landmarks stay clear.
+    # Phase 7.2 — chimney: the shack reads as inhabited from the ridge
+    var chimney := MeshInstance3D.new()
+    var chm := BoxMesh.new()
+    chm.size = Vector3(0.5, 1.2, 0.5)
+    chimney.mesh = chm
+    var chim_mat := StandardMaterial3D.new()
+    chim_mat.albedo_color = Color(0.35, 0.33, 0.32)
+    chim_mat.roughness = 1.0
+    chimney.material_override = chim_mat
+    game.add_child(chimney)
+    chimney.global_position = Vector3(sx + 1.2, h + 3.6, sz + 0.8)
+
+
 func spawn_forest() -> void:
     var keeps := [
         {"p": Vector2(180, 184), "r": 11.5},  # player spawn + yard (sunlit)
