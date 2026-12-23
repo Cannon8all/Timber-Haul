@@ -9,6 +9,7 @@ const WATER_Y := 1.0
 var terrain: VoxelTerrain
 var water: MeshInstance3D
 var seasons: Node
+var economy: TimberEconomy
 var progression: Node
 var upgrades: Node
 var jobs: Node
@@ -61,12 +62,17 @@ func _build_seasons() -> void:
 
 
 func _build_economy() -> void:
+    # Phase 1.2 — one economy object owns the money in this world; upgrades
+    # and the jobs board spend only through it.
+    economy = TimberEconomy.new()
+    add_child(economy)
     progression = Node.new()
     progression.set_script(load("res://scripts/progression.gd"))
     add_child(progression)
     upgrades = Node.new()
     upgrades.set_script(load("res://scripts/upgrades.gd"))
     add_child(upgrades)
+    upgrades.bind_wallet(economy)
     upgrades.bind_progression(progression)
     jobs = Node.new()
     jobs.set_script(load("res://scripts/jobs_board.gd"))

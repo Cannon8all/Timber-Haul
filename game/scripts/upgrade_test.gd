@@ -4,6 +4,7 @@ extends Node
 
 var up: Node
 var prog: Node
+var wallet: TimberEconomy
 var checks := {}
 
 
@@ -11,6 +12,10 @@ func _ready() -> void:
     up = Node.new()
     up.set_script(load("res://scripts/upgrades.gd"))
     add_child(up)
+    # Phase 1.2 — upgrades no longer owns a balance; bind the economy wallet.
+    wallet = TimberEconomy.new()
+    add_child(wallet)
+    up.bind_wallet(wallet)
     prog = Node.new()
     prog.set_script(load("res://scripts/progression.gd"))
     add_child(prog)
