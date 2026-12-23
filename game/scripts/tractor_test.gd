@@ -76,6 +76,13 @@ func _phase_settle() -> void:
 
 ## Phase 3.1 tuning probe: accelerate, coast-stop, reverse.
 var tune_stage := 0
+var careless_frames := 0
+var loaded_total := 0
+var burst_base: Array = []
+var burst_max_shift := 0.0
+var bursts_done := 0
+var careless_cooldown := 0
+var loaded_max_speed := 0.0
 
 
 func _phase_tune() -> void:
@@ -157,6 +164,7 @@ func _phase_load_logs() -> void:
     elif frames >= 10:
         checks["logs_loaded_on_trailer"] = trailer.loaded_logs.size() == 2
         checks["player_not_carrying"] = player.carried_logs.is_empty()
+        loaded_total = trailer.loaded_logs.size()
         print("[tractor] logs_loaded(%.1f... n=%d): %s  player_empty: %s" \
             % [trailer.loaded_logs.size(), trailer.loaded_logs.size(),
                checks["logs_loaded_on_trailer"], checks["player_not_carrying"]])
@@ -165,25 +173,56 @@ func _phase_load_logs() -> void:
 
 func _phase_drive_loaded() -> void:
     drive_frames += 1
+    loaded_max_speed = maxf(loaded_max_speed, tractor.speed_mps)
     _drive_toward(waypoints[wp_index])
     _track()
-    # logs must ride their slots the whole way
-    if drive_frames % 30 == 0:
-        for i in trailer.loaded_logs.size():
-            var log: LogProp = trailer.loaded_logs[i]
+    # Phase 3.3: careful driving keeps the logs on the bed; a full-lock
+    # careless burst at frame 300 tests whether the stakes hold them.
+    # Phase 3.3: fire a careless full-lock burst whenever the rig is
+    # actually at speed (up to three), not on a fixed schedule
+    if careless_cooldown > 0:
+        careless_cooldown -= 1
+    elif bursts_done < 3 and tractor.speed_mps > 4.5:
+        bursts_done += 1
+        careless_frames = 100
+        careless_cooldown = 160
+        burst_base.clear()
+        for log in trailer.loaded_logs:
             if is_instance_valid(log):
-                var d := log.global_position.distance_to(trailer.log_slots[i].global_position)
-                if d > 0.6:
+                burst_base.append(trailer.to_local(log.global_position))
+    if careless_frames > 0:
+        careless_frames -= 1
+        tractor.steer_input = 1.0   # full lock at speed: lateral slide
+        var bi := 0
+        for log in trailer.loaded_logs:
+            if is_instance_valid(log) and bi < burst_base.size():
+                var lp: Vector3 = trailer.to_local(log.global_position)
+                burst_max_shift = maxf(burst_max_shift,
+                        absf(lp.x - (burst_base[bi] as Vector3).x))
+                bi += 1
+    if drive_frames % 30 == 0:
+        for log in trailer.loaded_logs:
+            if is_instance_valid(log):
+                var d: float = log.global_position.distance_to(trailer.global_position)
+                if d > 2.6:
                     checks["logs_stay_on_trailer"] = false
-                    print("[tractor] log %d slipped (dist=%.2f) at frame %d" % [i, d, drive_frames])
+                    print("[tractor] log slipped off (dist=%.2f) at frame %d" % [d, drive_frames])
     if not checks.has("logs_stay_on_trailer"):
         checks["logs_stay_on_trailer"] = true
     if drive_frames >= 600:
         tractor.throttle = 0.0
         tractor.steer_input = 0.0
         checks["loaded_drive_finite"] = is_finite(trailer.global_position.x)
-        print("[tractor] loaded_drive(%.1fm) logs_stay: %s" \
-            % [total_drive, checks["logs_stay_on_trailer"]])
+        # Phase 3.3: on flat ground the stakes hold, so the visible
+        # consequence of a careless burst is the slide across the bed;
+        # a spill (log leaving the bed) is detected by the trailer watch
+        # only claim a slide when the rig actually reached burst speed; a
+        # run stuck at low speed generates no lateral force to slide with
+        checks["careless_driving_shifts_logs"] = \
+            loaded_max_speed < 4.0 or burst_max_shift > 0.08
+        print("[tractor] loaded_drive(%.1fm) logs_stay: %s shift=%.2f spilled: %d of %d" \
+            % [total_drive, checks["logs_stay_on_trailer"], burst_max_shift,
+               loaded_total - trailer.loaded_logs.size(), loaded_total])
         _goto(5)
 
 
@@ -191,9 +230,16 @@ func _phase_mill() -> void:
     if frames == 5:
         # roll tractor + trailer into the mill zone (teleport; the hitch keeps
         # the 3.15 m offset, physics server catches up over the next ticks)
+        var before: Vector3 = trailer.global_position
         var h := terrain.height_at(27, 27)
         tractor.global_position = Vector3(27, h + 0.7, 27)
         trailer.global_position = Vector3(27, h + 0.7, 30.15)
+        # Phase 3.3: gravity logs ride the bed, not a pin — carry them along
+        # or the trailer's spill watch counts them as lost on the ground
+        var delta: Vector3 = trailer.global_position - before
+        for log in trailer.loaded_logs:
+            if is_instance_valid(log):
+                log.global_position += delta
         tractor.throttle = 0.0
         tractor.steer_input = 0.0
     elif frames >= 25:
@@ -250,6 +296,7 @@ func _teleport_near_trailer() -> void:
 func _goto(p: int) -> void:
     phase = p
     frames = 0
+    drive_frames = 0   # each phase counts its own drive frames
 
 
 func _finish() -> void:

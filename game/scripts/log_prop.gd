@@ -11,10 +11,16 @@ var _cm: CylinderMesh
 
 
 func _ready() -> void:
-    # logs land on terrain (layer 1) but don't shove the player or each other
+    # logs land on terrain (layer 1), rest on the trailer bed (layer 8) and
+    # collide with each other; they never shove the player or tractor
     collision_layer = 4
-    collision_mask = 1
+    collision_mask = 1 | 4 | 8
     can_sleep = true
+    # Phase 3.3: slick bark — logs slide and shift on the bed under hard
+    # braking and turning instead of gluing to it
+    var pm := PhysicsMaterial.new()
+    pm.friction = 0.2
+    physics_material_override = pm
     var col := CollisionShape3D.new()
     var cyl := CylinderShape3D.new()
     cyl.height = 2.2

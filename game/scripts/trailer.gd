@@ -69,9 +69,43 @@ func _ready() -> void:
         slot.position = Vector3(-0.5 + float(i) * 0.5, 1.02, 0.0)
         add_child(slot)
         log_slots.append(slot)
+    # Phase 3.3 — stakes: side and end rails the loaded logs rest against.
+    # Logs ride the bed under gravity; careless driving can launch them over.
+    var stake_mat := StandardMaterial3D.new()
+    stake_mat.albedo_color = Color(0.38, 0.26, 0.15)
+    stake_mat.roughness = 0.95
+    for side_x in [-0.78, 0.78]:
+        _stake(Vector3(0.08, 0.3, 2.6), Vector3(side_x, 0.95, 0), stake_mat)
+    for end_z in [-1.34, 1.34]:
+        _stake(Vector3(1.56, 0.3, 0.08), Vector3(0, 0.95, end_z), stake_mat)
+    # the bed deck itself needs a collider too, or gravity logs fall through
+    var bed_col := CollisionShape3D.new()
+    var bed_box := BoxShape3D.new()
+    bed_box.size = Vector3(1.5, 0.4, 2.6)
+    bed_col.shape = bed_box
+    bed_col.position = Vector3(0, 0.6, 0)
+    add_child(bed_col)
 
 
-## Load a player-carried log into the next free slot.
+## Stake rail: visual box + matching collision box on the trailer body.
+func _stake(size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> void:
+    var mi := MeshInstance3D.new()
+    var bm := BoxMesh.new()
+    bm.size = size
+    mi.mesh = bm
+    mi.position = pos
+    mi.material_override = mat
+    add_child(mi)
+    var col := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = size
+    col.shape = box
+    col.position = pos
+    add_child(col)
+
+
+## Load a player-carried log into the next free lane. Phase 3.3: the log
+## rides the bed under gravity between the stakes — no more freezing.
 func try_load(log: LogProp) -> bool:
     if loaded_logs.size() >= MAX_LOGS:
         return false
@@ -79,7 +113,11 @@ func try_load(log: LogProp) -> bool:
         return false
     log.get_parent().remove_child(log)
     add_child(log)
-    log.freeze = true
+    log.freeze = false
+    log.linear_velocity = Vector3.ZERO
+    log.angular_velocity = Vector3.ZERO
+    log.global_position = log_slots[loaded_logs.size()].global_position \
+        + Vector3(0, 0.25, 0)
     log.carrier = null
     loaded_logs.append(log)
     return true
@@ -101,10 +139,19 @@ func try_unload(world_parent: Node, drop_pos: Vector3) -> LogProp:
     return log
 
 
-## Carried-style pinning: loaded logs ride their slots exactly.
-## (Frozen bodies don't reliably follow a moved parent — pin every tick.)
+## Phase 3.3 — loaded logs rest on the bed under gravity; if careless
+## driving launches one over a stake it counts as spilled and leaves the
+## loaded list (the player can pick it up again).
 func _physics_process(_delta: float) -> void:
-    for i in loaded_logs.size():
+    var i := 0
+    while i < loaded_logs.size():
         var log: LogProp = loaded_logs[i]
-        if is_instance_valid(log):
-            log.global_position = log_slots[i].global_position
+        if not is_instance_valid(log):
+            loaded_logs.remove_at(i)
+            continue
+        var d := log.global_position.distance_to(global_position)
+        if d > 2.6 or log.global_position.y < global_position.y - 0.5:
+            print("[trailer] log spilled (dist=%.2f)" % d)
+            loaded_logs.remove_at(i)
+            continue
+        i += 1
