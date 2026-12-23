@@ -15,6 +15,8 @@ window/size/viewport_height=720
 [physics]
 
 common/physics_ticks_per_second=60
+; Phase 0.3 — Jolt instead of Godot Physics 3D (PLAYABLE_PLAN.md)
+3d/physics_engine=1
 
 [rendering]
 
