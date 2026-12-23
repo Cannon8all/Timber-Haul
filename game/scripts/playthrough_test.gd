@@ -62,7 +62,7 @@ func _phase_shack() -> void:
         return
     checks["spawn_grounded"] = player.is_on_floor()
     var to_shack := Vector2(player.global_position.x, player.global_position.z) \
-        .distance_to(Vector2(16, 32))
+        .distance_to(Vector2(180, 187))   # Phase 6.1 shack at the MAP.md farm
     checks["spawn_near_shack"] = to_shack < 6.0
     print("[play] shack: grounded=%s near_shack=%s (dist=%.1fm)" \
         % [checks["spawn_grounded"], checks["spawn_near_shack"], to_shack])

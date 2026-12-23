@@ -46,6 +46,7 @@ func _physics_process(_delta: float) -> void:
 				var log2 := LogProp.new()
 				log2.value = 20
 				game.trailer.add_child(log2)
+				log2.global_position = game.trailer.global_position + Vector3(0, 0.9, 0)
 				game.trailer.loaded_logs.append(log2)
 			elif frames == 18:
 				money_at_sale = game.economy.money

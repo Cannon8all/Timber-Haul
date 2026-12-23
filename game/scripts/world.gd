@@ -39,6 +39,9 @@ func build_terrain() -> void:
     game.terrain.grid_size = 2000
     game.terrain.chunk_size = 16
     game.terrain.ground_texture = Tex.ground()   # fine world-space ground detail
+    # Phase 6.1 — the home area moved to the MAP.md farm: the synchronous
+    # startup build must be solid around the new spawn, not the old corner
+    game.terrain.streaming_center = Vector3(180, 0, 184)
     game.add_child(game.terrain)
 
 
@@ -99,15 +102,19 @@ func build_walls() -> void:
 
 
 func spawn_trees() -> void:
+    var spots := MapData.tree_spots()
     for i in game.tree_count:
         var t := FellingTree.new()
         t.segment_count = TREE_SEGS[i % TREE_SEGS.size()]
         t.trunk_mass = TREE_MASS[i % TREE_MASS.size()]
         game.add_child(t)  # in-tree BEFORE build() so joint paths resolve
-        var pos := Vector3(TREE_SPOTS[i % TREE_SPOTS.size()].x, 0, TREE_SPOTS[i % TREE_SPOTS.size()].y)
+        var pos := Vector3(spots[i % spots.size()].x, 0, spots[i % spots.size()].y)
         pos.y = game.terrain.height_at(pos.x, pos.z)
         var id := TimberForest.id_for_position(Vector2(pos.x, pos.z))
-        var sp := WoodSpecies.species_for_id(id)
+        # Phase 6.1 — species by MAP.md region, hash fallback outside
+        var sp := MapData.species_at(pos.x, pos.z)
+        if sp == "":
+            sp = WoodSpecies.species_for_id(id)
         t.build(pos, Vector3.RIGHT, sp)
         t.tree_id = id
         t.species = sp
@@ -117,7 +124,7 @@ func spawn_trees() -> void:
 func spawn_player() -> void:
     game.player = Player.new()
     game.add_child(game.player)
-    var spawn := Vector2(16, 29)
+    var spawn := Vector2(180, 184)   # MAP.md farm
     game.player.global_position = Vector3(spawn.x, game.terrain.height_at(spawn.x, spawn.y) + 0.2, spawn.y)
 
 
@@ -135,13 +142,13 @@ func spawn_tractor_and_trailer() -> void:
     # Parked EAST of the player spawn (16,29). The first attempt (16,28) sat
     # directly on the player's northward walking path toward the trees and
     # 1 m from the spawn, blocking movement (broke the M1.1 walk check).
-    var h1 := game.terrain.height_at(22, 29)
-    game.tractor.global_position = Vector3(22, h1 + 0.7, 29)
+    var h1 := game.terrain.height_at(186, 184)
+    game.tractor.global_position = Vector3(186, h1 + 0.7, 184)
     game.trailer = Trailer.new()
     game.add_child(game.trailer)
     # parked behind the tractor, front hitch point aligned with the tractor's
     var h2 := h1
-    game.trailer.global_position = Vector3(22, h2 + 0.7, 31.8)
+    game.trailer.global_position = Vector3(186, h2 + 0.7, 186.8)
     # Phase 3.2: hinge hitch — locks distance, roll and pitch, allows the
     # yaw a trailer needs. Axis = node local Z, so the node lies on its back.
     # (game.make_hitch() owns creation so H can re-hook it later.)
@@ -186,8 +193,8 @@ func build_mill() -> void:
 ## start (they face north toward the trees; the shack is "home" to the south).
 ## Placeholder cabin — wooden box + prism roof — with solid collision.
 func build_shack() -> void:
-    var sx := 16.0
-    var sz := 32.0
+    var sx := 180.0   # MAP.md farm, shack just behind the spawn
+    var sz := 187.0
     var h := game.terrain.height_at(sx, sz)
     var wood := StandardMaterial3D.new()
     wood.albedo_color = Color.WHITE
@@ -228,13 +235,15 @@ func build_shack() -> void:
 ## so there are natural clearings and thickets. The home landmarks stay clear.
 func spawn_forest() -> void:
     var keeps := [
-        {"p": Vector2(16, 29), "r": 11.5},  # player spawn + path north (sunlit yard)
-        {"p": Vector2(16, 32), "r": 5.0},   # shack
-        {"p": Vector2(22, 29), "r": 4.0},   # tractor
+        {"p": Vector2(180, 184), "r": 11.5},  # player spawn + yard (sunlit)
+        {"p": Vector2(180, 187), "r": 5.0},   # shack
+        {"p": Vector2(186, 184), "r": 4.0},   # tractor
         {"p": game.economy.mill_pos, "r": 7.0},          # mill yard
         {"p": Vector2(21, 22), "r": 5.0},   # clear-the-track mission
     ]
-    for s in TREE_SPOTS:
+    # Phase 6.1 — the interactive stands live in the MAP.md woods, not the
+    # corner: the scatter keeps them clear too
+    for s in MapData.tree_spots():
         keeps.append({"p": s, "r": 4.5})    # the interactive stand
     # Phase 2.1: scatter spots, stable IDs and regions live in TimberForest
     var forest := TimberForest.new()
@@ -306,8 +315,11 @@ func spawn_forest() -> void:
         var col := Color(0.11 * v * (0.85 + warm * 0.35), 0.31 * v,
                 0.13 * v * (1.05 - warm * 0.3))
         # Phase 2.7 — species tints the scatter canopy (birch lighter, oak darker)
-        var tint: float = {"pine": 1.0, "birch": 1.35, "oak": 0.8}.get(
-                WoodSpecies.species_for_id(forest.ids[i]), 1.0)
+        # Phase 6.1 — tint follows the MAP.md region species, hash outside
+        var sp := MapData.species_at(p.x, p.y)
+        if sp == "":
+            sp = WoodSpecies.species_for_id(forest.ids[i])
+        var tint: float = {"pine": 1.0, "birch": 1.35, "oak": 0.8}.get(sp, 1.0)
         col = Color(clamp(col.r * tint, 0.0, 1.0), clamp(col.g * tint, 0.0, 1.0),
                 clamp(col.b * tint, 0.0, 1.0))
         lmm.set_instance_color(i, col)
@@ -358,7 +370,9 @@ func update_tree_swaps() -> void:
         game.add_child(t)   # in-tree BEFORE build() so joint paths resolve
         var p: Vector2 = game.forest.spots[i]
         t.tree_id = game.forest.ids[i]
-        t.species = WoodSpecies.species_for_id(t.tree_id)
+        # Phase 6.1 — species by MAP.md region where the stand grows
+        var sp := MapData.species_at(p.x, p.y)
+        t.species = sp if sp != "" else WoodSpecies.species_for_id(t.tree_id)
         t.build(Vector3(p.x, game.terrain.height_at(p.x, p.y), p.y),
                 Vector3.RIGHT, t.species)
         game.trees.append(t)

@@ -58,7 +58,14 @@ func _ready():
     _check(min_d > 0.5, "standing trunk is solid (closest approach %.2f m)" % min_d)
 
     # 2) walk away untouched -> it goes back to scenery
-    game.player.global_position = Vector3(16, game.terrain.height_at(16, 29) + 0.2, 29)
+    # Phase 6.1: the corner is no longer a guaranteed empty clearing, so
+    # pick a spot far from the swapped tree instead of a fixed point
+    var far := Vector2(16, 29)
+    if far.distance_to(p) < 150.0:
+        far = Vector2(180, 184)
+    if far.distance_to(p) < 150.0:
+        far = Vector2(500, 500)
+    game.player.global_position = Vector3(far.x, game.terrain.height_at(far.x, far.y) + 0.2, far.y)
     await _frames(5)
     _check(not world.forest_swaps.has(0), "untouched tree restored when player leaves")
     _check(not world.forest_hidden.has(0),
@@ -71,7 +78,7 @@ func _ready():
     _check(world.forest_swaps.has(0), "swap happens again after returning")
     var t2: FellingTree = world.forest_swaps[0]
     t2.cut = true
-    game.player.global_position = Vector3(16, game.terrain.height_at(16, 29) + 0.2, 29)
+    game.player.global_position = Vector3(far.x, game.terrain.height_at(far.x, far.y) + 0.2, far.y)
     await _frames(5)
     _check(world.forest_swaps.has(0), "cut tree is not restored")
     _check(game.trees.size() == base_trees + 1, "cut stand-in stays in tree list")

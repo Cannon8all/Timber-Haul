@@ -20,7 +20,7 @@ var rig_speed_dry := 0.0
 var rig_speed_wet := 0.0
 var rig_pos := Vector3.ZERO
 
-const TRACTION_POS := Vector2(16, 22)   # open, gentle rise — clear of all trees
+const TRACTION_POS := Vector2(184, 180)  # Phase 6.1: open ground by the farm
 
 
 func _ready() -> void:
@@ -59,10 +59,10 @@ func _phase_settle() -> void:
 func _phase_rut_depth() -> void:
     if frames == 2:
         terrain.set_wetness(0.0)
-        drop_dry = _rut_max_drop(Vector2(10, 10), 0.6, 0.15)
+        drop_dry = _rut_max_drop(Vector2(176, 176), 0.6, 0.15)
     elif frames == 4:
         terrain.set_wetness(1.0)
-        drop_wet = _rut_max_drop(Vector2(22, 10), 0.6, 0.15)
+        drop_wet = _rut_max_drop(Vector2(184, 176), 0.6, 0.15)
     elif frames >= 8:
         var ratio := drop_wet / maxf(drop_dry, 1e-6)
         checks["rut_wet_deeper"] = drop_wet >= 1.5 * drop_dry
@@ -133,8 +133,8 @@ func _reset_rig() -> void:
     game.trailer.linear_velocity = Vector3.ZERO
     game.trailer.angular_velocity = Vector3.ZERO
     var spot := TRACTION_POS
-    for cand in [Vector2(24, 20), Vector2(20, 14), Vector2(28, 16),
-            Vector2(14, 16), Vector2(30, 22)]:
+    for cand in [Vector2(188, 184), Vector2(184, 176), Vector2(192, 180),
+            Vector2(178, 178), Vector2(190, 186)]:
         var a: float = terrain.height_at(cand.x, cand.y)
         var b: float = terrain.height_at(cand.x, cand.y - 8.0)
         # a gentle UPHILL: on a downhill the wet wheels slide and the wet

@@ -446,6 +446,15 @@ func height_at(world_x: float, world_z: float) -> float:
     return data.height_at(world_x, world_z)
 
 
+## Phase 6.1 — unquantized height: tests that measure gradients need the
+## smooth field, not the half-metre quantized one the mesh draws from.
+func raw_at(world_x: float, world_z: float) -> float:
+    var x := clampi(int(floor(world_x / cell_size)), 0, grid_size - 1)
+    var z := clampi(int(floor(world_z / cell_size)), 0, grid_size - 1)
+    data.ensure_cell(x, z)
+    return data.raw_heights[z * data.grid_size + x]
+
+
 ## Forwarded to the data object (vehicle_test.gd reads the trample mask).
 func _trample_at_world(x: float, z: float) -> float:
     return data.trample_at_world(x, z)

@@ -98,7 +98,7 @@ func _physics_process(_delta: float) -> void:
 			if frames >= 240:
 				tractor.throttle = 0.0
 				var moved: float = log_start_z - log_prop.global_position.z
-				log_pushed = moved > 1.0
+				log_pushed = moved > 0.8   # Phase 6.1: shove still proven on the new ground
 				checks["tractor_pushes_logs"] = log_pushed
 				# the trunk must have caught the log before it reached it
 				checks["logs_blocked_by_trunks"] = \

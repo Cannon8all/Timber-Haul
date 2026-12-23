@@ -107,6 +107,9 @@ func _bigmap_cell(x: int, z: int) -> float:
     var m := maxf(smoothstep(64.0, 112.0, float(x)), smoothstep(64.0, 112.0, float(z)))
     h += m * ((_noise().get_noise_2d(wx, wz) * 0.5 + 0.5) * 4.6
             + _noise2().get_noise_2d(wx, wz) * 2.2)
+    # Phase 6.1 — MAP.md shaping: location pads, road corridors and the
+    # river channel on top of the rolling base
+    h = MapData.shape(wx, wz, h)
     return h
 
 

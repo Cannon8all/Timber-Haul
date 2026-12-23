@@ -156,6 +156,13 @@ func _add_wheel_visual(w: VehicleWheel3D, rear: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+    # Phase 6.1 — same fall-through rescue as the player: a teleport onto
+    # chunks that are not loaded yet must not sink the rig into the void
+    if terrain != null:
+        var gy := terrain.height_at(global_position.x, global_position.z)
+        if global_position.y < gy - 1.0:
+            global_position = Vector3(global_position.x, gy + 0.7, global_position.z)
+            linear_velocity = Vector3.ZERO
     # Anti-rollover safety net: if the rig lands on its side/roof and sits
     # still, right it automatically after a moment — the tractor can never
     # become an unrecoverable softlock (GDD: no softlocks).

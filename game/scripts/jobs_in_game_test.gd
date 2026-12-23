@@ -32,6 +32,10 @@ func _physics_process(_delta: float) -> void:
 					var log := LogProp.new()
 					log.value = 20
 					game.trailer.add_child(log)
+					# rest it on the bed, not at the trailer origin: the
+					# spill watch drops anything under the bed line
+					log.global_position = game.trailer.global_position + \
+						Vector3(-0.75 + float(i) * 0.75, 0.9, 0.0)
 					game.trailer.loaded_logs.append(log)
 			elif frames == 8:
 				game.economy.sell_trailer_logs()

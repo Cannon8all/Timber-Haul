@@ -11,7 +11,7 @@ var game: TimberGame
 var money := 0
 var logs: Array[LogProp] = []           ## world logs (carried ones stay here too)
 var mill_zone: Area3D
-var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
+var mill_pos := Vector2(545, 790)       ## MAP.md: sawmill, lowest ground
 
 signal money_changed(amount: int)
 

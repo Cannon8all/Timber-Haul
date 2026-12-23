@@ -16,8 +16,9 @@ var phase := 0
 var checks := {}
 
 var waypoints := [
-    Vector3(10, 0, 24), Vector3(10, 0, 12),
-    Vector3(20, 0, 12), Vector3(20, 0, 24),
+    # Phase 6.1: the loop moved with the farm — the rig starts there now
+    Vector3(176, 0, 190), Vector3(176, 0, 178),
+    Vector3(188, 0, 178), Vector3(188, 0, 190),
 ]
 var wp_index := 0
 var drive_frames := 0
@@ -231,9 +232,9 @@ func _phase_mill() -> void:
         # roll tractor + trailer into the mill zone (teleport; the hitch keeps
         # the 3.15 m offset, physics server catches up over the next ticks)
         var before: Vector3 = trailer.global_position
-        var h := terrain.height_at(27, 27)
-        tractor.global_position = Vector3(27, h + 0.7, 27)
-        trailer.global_position = Vector3(27, h + 0.7, 30.15)
+        var h := terrain.height_at(game.economy.mill_pos.x, game.economy.mill_pos.y)
+        tractor.global_position = Vector3(game.economy.mill_pos.x, h + 0.7, game.economy.mill_pos.y)
+        trailer.global_position = Vector3(game.economy.mill_pos.x, h + 0.7, game.economy.mill_pos.y + 3.15)
         # Phase 3.3: gravity logs ride the bed, not a pin — carry them along
         # or the trailer's spill watch counts them as lost on the ground
         var delta: Vector3 = trailer.global_position - before

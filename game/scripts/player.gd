@@ -75,6 +75,17 @@ func _physics_process(delta: float) -> void:
     velocity.z = wish.z * walk_speed
     rotation.y = look_yaw
     move_and_slide()
+    # Phase 6.1 — teleports and chunk streaming can drop a body below a
+    # surface that isn't loaded yet: snap back onto it instead of falling
+    # through the world forever (fires only when we are actually buried)
+    var g := get_parent()
+    var ground_y: float = 0.0
+    if g != null and g.get("terrain") != null:
+        ground_y = g.terrain.height_at(global_position.x, global_position.z)
+    if ground_y > 0.0 and not is_on_floor() and velocity.y <= 0.0 \
+            and ground_y - global_position.y > 1.0:
+        global_position = Vector3(global_position.x, ground_y + 0.2, global_position.z)
+        velocity = Vector3.ZERO
     _update_cut(delta)
     # NOTE: F (pickup/load) and Q (drop/unload) are handled in game.gd, which
     # knows about the trailer; the player only exposes try_pickup_log/drop_log.

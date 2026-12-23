@@ -113,8 +113,8 @@ func _phase_rush_timeout() -> void:
 
 func _phase_rush_deliver() -> void:
     if frames == 2:
-        var h := terrain.height_at(27, 27)
-        player.global_position = Vector3(27, h + 0.2, 27)
+        var h := terrain.height_at(game.economy.mill_pos.x, game.economy.mill_pos.y)
+        player.global_position = Vector3(game.economy.mill_pos.x, h + 0.2, game.economy.mill_pos.y)
     elif frames >= 12:
         checks["rush_delivered"] = mr.done
         print("[m1.5] rush delivered, money=$%d" % game.money)
