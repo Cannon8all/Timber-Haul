@@ -32,7 +32,7 @@ var _rollover_time := 0.0  ## how long the rig has been lying over (safety net)
 func _ready() -> void:
     mass = 1800.0
     collision_layer = 1
-    collision_mask = 1
+    collision_mask = 1 | 2  # terrain + trunks (phase 2.4: trees are solid)
     # LOW centre of mass: the rig kept rolling onto its side on the bumpy
     # 0.25 m voxel terrain. Pinning the CoM near axle height makes it hard to
     # tip — the single biggest anti-rollover lever.

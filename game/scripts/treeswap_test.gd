@@ -39,6 +39,24 @@ func _ready():
     _check(world.forest_hidden.has(0),
             "scenery instance hidden while swapped")
 
+    # Phase 2.4 — the standing trunk is solid: walking into it stops at
+    # trunk radius + player radius, it never passes through
+    var tp: Vector3 = swap_t.bodies[0].global_position
+    var start := tp + Vector3(1.5, 0, 0)
+    game.player.global_position = Vector3(start.x,
+            game.terrain.height_at(start.x, start.z) + 0.2, start.z)
+    var dir := Vector2(tp.x - start.x, tp.z - start.z).normalized()
+    game.player.look_yaw = atan2(-dir.x, -dir.y)   # facing = -basis.z
+    game.player.move_direction = Vector2(0, -1)
+    var min_d := 1e9
+    for i in 30:
+        await _frames(1)
+        var hd := Vector2(game.player.global_position.x - tp.x,
+                game.player.global_position.z - tp.z).length()
+        min_d = min(min_d, hd)
+    game.player.move_direction = Vector2.ZERO
+    _check(min_d > 0.5, "standing trunk is solid (closest approach %.2f m)" % min_d)
+
     # 2) walk away untouched -> it goes back to scenery
     game.player.global_position = Vector3(16, game.terrain.height_at(16, 29) + 0.2, 29)
     await _frames(5)

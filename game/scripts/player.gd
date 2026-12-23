@@ -39,7 +39,7 @@ func _ready() -> void:
     col.shape = cap
     col.position = Vector3(0, 0.85, 0)
     add_child(col)
-    collision_mask = 1  # terrain only; standing trees are not obstacles yet
+    collision_mask = 1 | 2  # terrain + trunks (phase 2.4: trees are solid)
     # log carry point: in front of the player, chest height
     carry_point = Node3D.new()
     carry_point.name = "CarryPoint"
