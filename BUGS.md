@@ -55,3 +55,17 @@ headless tests exercise scripted code paths, not keyboard-and-mouse
 play — tractor drive feel, loading a log from the player's hand and
 tree grounding are not covered. This is the safety net the plan warns
 about, not proof a step is done.
+
+## Baseline performance (Phase 0.4)
+
+2026-12-23, 256 m x 256 m map (1024 chunks), Jolt physics, Vulkan on
+RTX 3080, idle at spawn, measured with `TIMBER_DEBUG_STATS=1`:
+
+- FPS: **131–132** (uncapped) — the headroom figure to beat when the
+  map grows to 1 km in Phase 1.9 and streaming lands in 1.4.
+- Chunks loaded: 1024 / 1024 — everything is built up front; there is
+  no streaming yet.
+- Rigid bodies: 44.
+
+In-game, **F3** toggles the overlay (FPS, loaded chunks, rigid bodies,
+player position).

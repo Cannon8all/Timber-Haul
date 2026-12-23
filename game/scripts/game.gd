@@ -28,6 +28,9 @@ var logs: Array[LogProp] = []           ## world logs (carried ones stay here to
 var mill_zone: Area3D
 var mill_pos := Vector2(27, 27)         ## valley corner, lowest ground
 var hud_label: Label
+var _debug_label: Label                    ## F3 overlay (phase 0.4)
+var _debug_overlay := false
+var _debug_tick := 0.0
 signal money_changed(amount: int)
 
 @export var forest_tree_count := 520    ## (legacy) kept for save-compat; scatter is density-driven now
@@ -69,6 +72,14 @@ func _ready() -> void:
     _spawn_missions()
     for t in trees:
         t.felled.connect(_on_tree_felled)
+    # Phase 0.4 — opt-in stdout stats for perf baselines: TIMBER_DEBUG_STATS=1
+    # prints the overlay figures every 2 s during a normal run.
+    if OS.get_environment("TIMBER_DEBUG_STATS") == "1":
+        var stats_timer := Timer.new()
+        stats_timer.wait_time = 2.0
+        stats_timer.timeout.connect(_print_debug_stats)
+        add_child(stats_timer)
+        stats_timer.start()
 
 
 ## M1.5: the three side missions. Each is self-contained; they report back
@@ -231,6 +242,12 @@ func _physics_process(_delta: float) -> void:
     # Trailer delivery: position-based (the trailer is a Node3D now).
     if trailer != null and not trailer.loaded_logs.is_empty() and _trailer_at_mill():
         _sell_trailer_logs()
+    # Phase 0.4 — refresh the F3 overlay a few times a second while visible
+    if _debug_overlay:
+        _debug_tick += _delta
+        if _debug_tick >= 0.25:
+            _debug_tick = 0.0
+            _debug_label.text = _debug_stats_text()
 
 
 func _update_mission_interactions() -> void:
@@ -398,6 +415,18 @@ func _build_hud() -> void:
     var vs := get_viewport().get_visible_rect().size
     dot.position = vs / 2.0 - Vector2(2, 2)
     layer.add_child(dot)
+    # Phase 0.4 — F3 debug overlay: FPS, loaded chunks, rigid bodies, position
+    _debug_label = Label.new()
+    _debug_label.anchor_left = 1.0
+    _debug_label.anchor_right = 1.0
+    _debug_label.offset_left = -380.0
+    _debug_label.offset_right = -12.0
+    _debug_label.offset_top = 12.0
+    _debug_label.offset_bottom = 150.0
+    _debug_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+    _debug_label.visible = false
+    _style_hud_text(_debug_label)
+    layer.add_child(_debug_label)
     money_changed.connect(func(_a: int) -> void: _update_hud())
     player.logs_changed.connect(func(_c: int) -> void: _update_hud())
     _update_hud()
@@ -417,6 +446,29 @@ func _update_hud() -> void:
     var drive_tag := "   [DRIVING — T to exit]" if driving else ""
     hud_label.text = "Money: $%d   Carried: %d/%d   Trailer: %d/%d — deliver to the mill%s" % [
         money, player.carried_logs.size(), Player.MAX_CARRY, trailer_n, Trailer.MAX_LOGS, drive_tag]
+
+
+## Phase 0.4 — figures for the F3 overlay and the optional stdout stats.
+func _debug_stats_text() -> String:
+    var chunks := terrain.loaded_chunks() if terrain != null else 0
+    var total := terrain.chunks_x * terrain.chunks_z if terrain != null else 0
+    var pos := player.global_position if player != null else Vector3.ZERO
+    var bodies := 0
+    if get_tree() != null:
+        bodies = _count_rigid_bodies(get_tree().get_root())
+    return "FPS: %d\nChunks loaded: %d / %d\nRigid bodies: %d\nPlayer: %.1f, %.1f, %.1f" % [
+        roundi(Engine.get_frames_per_second()), chunks, total, bodies, pos.x, pos.y, pos.z]
+
+
+func _count_rigid_bodies(node: Node) -> int:
+    var n := 1 if node is RigidBody3D else 0
+    for child in node.get_children():
+        n += _count_rigid_bodies(child)
+    return n
+
+
+func _print_debug_stats() -> void:
+    print("[stats] ", _debug_stats_text().replace("\n", "  "))
 
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world
@@ -750,6 +802,12 @@ func _unhandled_input(event: InputEvent) -> void:
         save_game()
     elif event.is_action_pressed("load_game"):
         load_game()
+    elif event is InputEventKey and event.pressed and event.keycode == KEY_F3:
+        _debug_overlay = not _debug_overlay
+        if _debug_label != null:
+            _debug_label.visible = _debug_overlay
+            if _debug_overlay:
+                _debug_label.text = _debug_stats_text()
 
 
 ## Sky, sun and atmosphere — bright, warm, saturated (reference-art look):

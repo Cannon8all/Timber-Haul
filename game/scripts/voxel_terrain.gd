@@ -312,6 +312,15 @@ func height_at(world_x: float, world_z: float) -> float:
     return heights[z * grid_size + x]
 
 
+## Number of chunks whose mesh has been built (F3 overlay; streaming later).
+func loaded_chunks() -> int:
+    var n := 0
+    for mi in _chunk_meshes:
+        if mi is MeshInstance3D and (mi as MeshInstance3D).mesh != null:
+            n += 1
+    return n
+
+
 func world_size() -> float:
     return float(grid_size) * cell_size
 
