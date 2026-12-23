@@ -16,6 +16,11 @@ const MAX_LOGS := 3
 
 var loaded_logs: Array = []        ## LogProp nodes riding the trailer
 var log_slots: Array[Node3D] = []  ## attachment points on the bed
+var wheels: Array[VehicleWheel3D] = []
+const BASE_WHEEL_FRICTION := 0.9
+## Phase 3.6 — same grip curve as the tractor (M1.6): mud robs the trailer's
+## wheels as well, so a muddy field slows the whole rig, not just the puller.
+const TRACTION_LOSS := 0.45
 
 
 func _ready() -> void:
@@ -31,9 +36,10 @@ func _ready() -> void:
         w.wheel_radius = 0.3
         w.suspension_travel = 0.18
         w.suspension_stiffness = 60.0
-        w.wheel_friction_slip = 0.9
+        w.wheel_friction_slip = BASE_WHEEL_FRICTION
         w.position = Vector3(-0.6 if i % 2 == 0 else 0.6, 0.0, -0.9 if i < 2 else 0.9)
         add_child(w)
+        wheels.append(w)
     # bed (weathered timber)
     var mesh := MeshInstance3D.new()
     var mbox := BoxMesh.new()
@@ -143,6 +149,13 @@ func try_unload(world_parent: Node, drop_pos: Vector3) -> LogProp:
 ## driving launches one over a stake it counts as spilled and leaves the
 ## loaded list (the player can pick it up again).
 func _physics_process(_delta: float) -> void:
+    # Phase 3.6 — mud bites the trailer's wheels too
+    var g := get_parent() as TimberGame
+    var grip := 1.0
+    if g != null and g.terrain != null:
+        grip = 1.0 - g.terrain.wetness * TRACTION_LOSS
+    for w in wheels:
+        w.wheel_friction_slip = BASE_WHEEL_FRICTION * grip
     var i := 0
     while i < loaded_logs.size():
         var log: LogProp = loaded_logs[i]
