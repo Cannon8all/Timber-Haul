@@ -35,7 +35,7 @@ func _physics_process(_delta: float) -> void:
 				for b in c.get_children():
 					if b is Button:
 						buttons += 1
-		checks["five_buttons"] = buttons == 5
+		checks["menu_buttons"] = buttons == 6
 	elif frames == 6:
 		for b in vbox.get_children():
 			if b is Button and b.text == "Settings":
@@ -69,7 +69,7 @@ func _finish() -> void:
 		if not checks[k]:
 			passed = false
 			print("[menu] FAIL: ", k)
-	for k in ["five_buttons", "settings_toggles", "volume_applied",
+	for k in ["menu_buttons", "settings_toggles", "volume_applied",
 			"sens_applied", "settings_persisted", "continue_respects_save"]:
 		if not checks.has(k):
 			passed = false

@@ -17,6 +17,19 @@ func _ready() -> void:
     add_child(root)
     _button(root, "New game", _new_game)
     _button(root, "Continue", _continue)
+    # Phase 8.1 — co-op from the menu: the host owns the session, the joiner
+    # dials the host's address
+    _button(root, "Host co-op", _host_coop)
+    var join_row := HBoxContainer.new()
+    root.add_child(join_row)
+    var ip_box := LineEdit.new()
+    ip_box.placeholder_text = "friend's IP"
+    ip_box.custom_minimum_size = Vector2(150, 0)
+    join_row.add_child(ip_box)
+    var join_b := Button.new()
+    join_b.text = "Join"
+    join_b.pressed.connect(func() -> void: _join_coop(ip_box.text.strip_edges()))
+    join_row.add_child(join_b)
     _button(root, "Load…", _load_dialog)
     _button(root, "Settings", _toggle_settings)
     _button(root, "Quit", func() -> void: get_tree().quit())
@@ -29,6 +42,26 @@ func _button(parent: Control, text: String, cb: Callable) -> void:
     b.text = text
     b.pressed.connect(cb)
     parent.add_child(b)
+
+
+## Phase 8.1 — the menu hands the chosen co-op mode to the game scene in
+## this process; tests drive the same modes through the TIMBER_COOP env var.
+static var coop_host := false
+static var coop_join := ""
+
+
+func _host_coop() -> void:
+    coop_host = true
+    coop_join = ""
+    get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+
+func _join_coop(ip: String) -> void:
+    if ip == "":
+        return
+    coop_host = false
+    coop_join = ip
+    get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 
 func _new_game() -> void:

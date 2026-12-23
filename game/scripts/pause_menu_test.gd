@@ -38,7 +38,7 @@ func _physics_process(_delta: float) -> void:
 				checks["sens_set"] = absf(ms.mouse_sensitivity - 1.75) < 0.001
 				checks["sens_applied"] = absf(game.interaction.mouse_sens - 0.0025 * 1.75) < 1e-6
 			elif frames == 10:
-				game.pause_menu._set_quality(48)
+				game.pause_menu._set_quality("low")
 				checks["quality_lands"] = game.terrain.far_mesh_divisions == 48
 				# rebind move_left to X; parse_input_event dispatches at
 				# end of frame, so the map is only checked next frame

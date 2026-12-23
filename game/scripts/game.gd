@@ -19,6 +19,13 @@ var compass: Compass           # Phase 6.5 — bearing strip at the top
 var sounds: Sounds              # Phase 7.3 — synthesised sound, no files
 var effects: Effects            # Phase 7.4 — sawdust, mud spray, leaves
 var sun: DirectionalLight3D     # Phase 7.5 — the presets switch its shadows
+# Phase 8.1 — co-op: the host owns the session, joiners dial in
+var coop_peer: ENetMultiplayerPeer = null
+var coop_session: Node = null
+var coop_peer_to_coop := {}
+var coop_client_ip := ""
+var shared_wood_total := 0
+var _coop_retry := 0.0
 var trees: Array[FellingTree] = []
 ## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
 var forest: TimberForest
@@ -142,6 +149,8 @@ func _ready() -> void:
     effects = Effects.new()
     add_child(effects)
     effects.bind(self)
+    # Phase 8.1 — co-op, after everything a co-op peer could ask about
+    _coop_setup()
     world.build_mill()
     world.build_shack()
     world.spawn_forest()
@@ -279,6 +288,7 @@ func _update_hud() -> void:
 
 
 func _physics_process(delta: float) -> void:
+    _coop_reconnect(delta)   # Phase 8.4 — retry a dropped connection
     # Phase 1.4/3.1 — chunk streaming follows the player AND the tractor
     # (two focus centers) so the rig never parks or drives onto collision-less
     # chunks; terrain._process does the load/unload against these.
@@ -488,3 +498,133 @@ func set_quality(level: String) -> void:
         sun.shadow_enabled = shadows
     if effects != null:
         effects.set_particle_scale(particles)
+
+
+## Phase 8.1 — pick the co-op mode: the TIMBER_COOP env var for tests and
+## servers, the menu's choice for players.
+func _coop_setup() -> void:
+    var mode := OS.get_environment("TIMBER_COOP")
+    if mode == "":
+        var mm := load("res://scripts/main_menu.gd")
+        if mm.coop_host:
+            mode = "host"
+        elif String(mm.coop_join) != "":
+            mode = "join:" + String(mm.coop_join)
+    if mode == "host":
+        _coop_host()
+    elif mode.begins_with("join:"):
+        _coop_client(mode.substr(5))
+
+
+func _coop_host() -> void:
+    coop_peer = ENetMultiplayerPeer.new()
+    var err := coop_peer.create_server(7777)
+    if err != OK:
+        print("[coop] HOST failed err=", err)
+        return
+    multiplayer.multiplayer_peer = coop_peer
+    coop_session = Node.new()
+    coop_session.set_script(load("res://scripts/coop_session.gd"))
+    add_child(coop_session)
+    multiplayer.peer_disconnected.connect(_coop_peer_left)
+    print("[coop] HOST_LISTENING port=7777")
+
+
+func _coop_client(ip: String) -> void:
+    coop_client_ip = ip
+    _coop_connect()
+
+
+func _coop_connect() -> void:
+    coop_peer = ENetMultiplayerPeer.new()
+    var err := coop_peer.create_client(coop_client_ip, 7777)
+    if err != OK:
+        print("[coop] CLIENT connect failed err=", err)
+        return
+    multiplayer.multiplayer_peer = coop_peer
+    multiplayer.connected_to_server.connect(_coop_joined, CONNECT_ONE_SHOT)
+
+
+func _coop_joined() -> void:
+    coop_request_join.rpc_id(1, "Hauler")
+    print("[coop] CLIENT joined host at ", coop_client_ip)
+    # test hook: haul once right after joining so the shared total flows
+    var haul := OS.get_environment("TIMBER_COOP_HAUL")
+    if haul != "":
+        coop_haul(int(haul))
+
+
+## Phase 8.4 — a dropped connection retries on its own, no menu diving.
+func _coop_reconnect(delta: float) -> void:
+    if coop_client_ip == "" or coop_client_ip == null:
+        return
+    var online := coop_peer != null and coop_peer.get_connection_status() \
+            == MultiplayerPeer.CONNECTION_CONNECTED
+    if online:
+        _coop_retry = 0.0
+        return
+    _coop_retry += delta
+    if _coop_retry > 3.0:
+        _coop_retry = 0.0
+        print("[coop] CLIENT reconnecting")
+        _coop_connect()
+
+
+
+
+## True when this game is playing in a co-op session, host or client.
+func coop_active() -> bool:
+    if coop_session != null:
+        return true
+    return coop_client_ip != ""
+
+
+## One haul into the shared pool: the host applies it and pushes the new
+## total, a client asks the host to apply it.
+func coop_haul(amount: int) -> void:
+    if coop_session != null:
+        var pid := int(coop_session.player_count())
+        if coop_session.players.has(1):
+            pid = 1
+        coop_session.haul_wood(pid, amount)
+        coop_wood_sync.rpc(int(coop_session.shared_wood))
+    elif coop_client_ip != "":
+        coop_request_haul.rpc_id(1, amount)
+
+
+@rpc("any_peer")
+func coop_request_join(player_name: String) -> void:
+    var sender := multiplayer.get_remote_sender_id()
+    var pid := int(coop_session.join(player_name))
+    coop_peer_to_coop[sender] = pid
+    print("[coop] HOST join sender=", sender, " name=", player_name, \
+            " roster=", int(coop_session.player_count()))
+
+
+@rpc("any_peer")
+func coop_request_haul(amount: int) -> void:
+    var sender := multiplayer.get_remote_sender_id()
+    if not coop_peer_to_coop.has(sender):
+        print("[coop] HOST haul rejected sender=", sender)
+        return
+    coop_session.haul_wood(int(coop_peer_to_coop[sender]), amount)
+    var total := int(coop_session.shared_wood)
+    print("[coop] HOST haul sender=", sender, " total=", total)
+    coop_wood_sync.rpc(total)
+
+
+@rpc("any_peer")
+func coop_wood_sync(total: int) -> void:
+    shared_wood_total = total
+    print("[coop] WOOD total=", total)
+
+
+## Phase 8.4 — a client dropping leaves the roster cleanly; the shared
+## goal survives, as the plan demands (no softlock).
+func _coop_peer_left(id: int) -> void:
+    if coop_peer_to_coop.has(id):
+        var pid := int(coop_peer_to_coop[id])
+        coop_peer_to_coop.erase(id)
+        coop_session.leave(pid)
+        print("[coop] HOST left roster=", int(coop_session.player_count()), \
+                " shared_wood_persists=", int(coop_session.shared_wood))

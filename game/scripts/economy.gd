@@ -70,6 +70,9 @@ func sell_trailer_logs() -> void:
     # Phase 4.5 — delivered logs feed the haul job
     if game.jobs_board != null:
         game.jobs_board.report_logs_delivered(count)
+    # Phase 8.1 — in co-op the delivered haul also feeds the shared pool
+    if game.coop_active() and count > 0:
+        game.coop_haul(count)
     print("[game] trailer delivered %d log(s) for $%d — balance $%d" % [count, total, money])
     game.hud.update()
 
