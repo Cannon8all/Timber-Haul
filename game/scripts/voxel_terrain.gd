@@ -2,6 +2,11 @@ class_name VoxelTerrain
 extends Node3D
 ## Heightfield voxel terrain with deformation + CHUNKED mesh/collision rebuild.
 ##
+## Phase 1.3: the heights, ruts and trample mask live in TimberTerrainData
+## (terrain_data.gd). This node owns the chunk nodes (mesh + collision), the
+## dirty-chunk queue and the rebuild budget, and forwards the data-facing API
+## so existing callers are unchanged.
+##
 ## The grid is split into fixed chunks; only chunks whose quantized heights
 ## actually changed are rebuilt. This keeps per-rebuild cost small enough for
 ## GDScript (a full-grid rebuild costs ~20ms and hitches; a chunk rebuild is
@@ -17,22 +22,16 @@ signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 @export var min_height: float = -3.0
 @export var max_rebuilds_per_frame: int = 12  ## hitch guard
 
-var heights: PackedFloat32Array          ## quantized column heights, idx = z*grid_size+x
-var raw_heights: PackedFloat32Array      ## unquantized accumulation buffer (ruts sink gradually)
+## Phase 1.3 — pure data (heights, ruts, trample). Set in _ready.
+var data: TimberTerrainData
 
 # --- weather (M1.6): rain softens the ground into mud ---
 # The chunk albedo stays near-neutral: the vivid palette lives in the
 # per-vertex tint (_terrain_tint), so mud darkening multiplies cleanly.
 const DRY_COLOR := Color(0.96, 0.93, 0.88)
 const MUD_COLOR := Color(0.44, 0.32, 0.21)    # dark, saturated mud
-const MUD_DEPTH_BONUS := 1.0                 # fully-wet ruts sink 2x deeper
-var wetness := 0.0                           # 0 = dry .. 1 = muddy
-var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
-
-## Trample mask (0..1 per cell): grass worn to bare dirt by wheels/feet.
-## Recoloured in _terrain_tint and sunk slightly by deform() ruts.
-var trampled: PackedFloat32Array = PackedFloat32Array()
 const TRAMPLE_COLOR := Color(0.40, 0.26, 0.13)   # worn earth, darker than fresh dirt
+var _chunk_mats: Array = []                  ## per-chunk materials (for the tint)
 
 ## Optional detail texture multiplied into the ground albedo (set by game.gd
 ## before _ready; the chunk mesh carries world-space UVs for it).
@@ -54,97 +53,34 @@ var _chunk_indices: Dictionary = {}      ## cached static index arrays per chunk
 
 var _deform_queue: Array = []            ## (chunk_x, chunk_z) pairs pending rebuild
 
+## Forwarding views of the data arrays (phase 1.3): callers keep reading
+## terrain.heights / raw_heights / trampled / wetness as before.
+var heights: PackedFloat32Array:
+    get: return data.heights
+var raw_heights: PackedFloat32Array:
+    get: return data.raw_heights
+var trampled: PackedFloat32Array:
+    get: return data.trampled
+var wetness: float:
+    get: return data.wetness
+    set(value):
+        data.set_wetness(value)
+        _retint_chunks()
+
 
 func _ready() -> void:
     chunks_x = grid_size / chunk_size
     chunks_z = grid_size / chunk_size
-    heights = PackedFloat32Array()
-    heights.resize(grid_size * grid_size)
-    raw_heights = PackedFloat32Array()
-    raw_heights.resize(grid_size * grid_size)
-    trampled = PackedFloat32Array()
-    trampled.resize(grid_size * grid_size)
-    if terrain_shape == "valley":
-        _generate_valley()
-    elif terrain_shape == "bigmap":
-        _generate_bigmap()
-    else:
-        _generate_hills()
-    _quantize_all()
+    data = TimberTerrainData.new()
+    data.grid_size = grid_size
+    data.chunk_size = chunk_size
+    data.cell_size = cell_size
+    data.voxel_step = voxel_step
+    data.min_height = min_height
+    data.setup(terrain_shape)
     _build_chunks()
     _rebuild_all()
     _build_skirt()
-
-
-func _generate_hills() -> void:
-    for z in grid_size:
-        for x in grid_size:
-            var nx := float(x) / float(grid_size) - 0.5
-            var nz := float(z) / float(grid_size) - 0.5
-            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
-            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
-            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
-            raw_heights[z * grid_size + x] = h
-
-
-## M2.1 — a river valley: a meandering low channel (the river) with valley
-## walls rising on both sides, plus gentle rolling hills. Used when
-## terrain_shape == "valley". The channel stays well below the walls so it
-## can hold water and reads clearly from above.
-func _generate_valley() -> void:
-    var gs := float(grid_size)
-    var half := gs * 0.5
-    for z in grid_size:
-        for x in grid_size:
-            # river centreline meanders across the world (along X)
-            var rz := half + sin(float(x) * 0.12) * (gs * 0.12)
-            var d := absf(float(z) - rz)               # distance from the river (cells)
-            # valley cross-section: low channel -> walls rising with distance
-            var t := clampf(d / (gs * 0.45), 0.0, 1.0)
-            var h := 0.2 + 5.5 * t * t
-            # gentle rolling hills, damped near the channel so the river bed stays
-            # a clean low channel below the waterline (raftable, not pebbled)
-            var hill := 0.7 * sin(float(x) * 0.21) * cos(float(z) * 0.17) + 0.35 * sin(float(x) * 0.07 + float(z) * 0.11)
-            h += hill * smoothstep(0.0, 13.0, d)
-            raw_heights[z * grid_size + x] = h
-
-
-## The big map (game.gd uses grid 512 @ 0.5 m = 256 m x 256 m, ~64x the M1
-## area). The home 32 m box (cells 0..63) keeps the EXACT M1 hill formula so
-## every test, landmark and save stays valid; outside it the same formula
-## continues (the dome fades to zero, the sines are continuous) and broad,
-## gently rolling hills ramp in beyond a 24 m blend band — slopes stay inside
-## what the tractor can climb (no stranded-vehicle softlocks).
-func _generate_bigmap() -> void:
-    var fn := FastNoiseLite.new()
-    fn.seed = 90210
-    fn.fractal_type = FastNoiseLite.FRACTAL_FBM
-    fn.fractal_octaves = 2
-    fn.frequency = 0.0045        # per metre -> ~220 m wavelengths, ~9° max slope
-    var fn2 := FastNoiseLite.new()
-    fn2.seed = 5150
-    fn2.fractal_type = FastNoiseLite.FRACTAL_FBM
-    fn2.fractal_octaves = 2
-    fn2.frequency = 0.0018       # very broad swells for horizon variety
-    for z in grid_size:
-        var wz := float(z) * cell_size
-        for x in grid_size:
-            var wx := float(x) * cell_size
-            # the M1 formula, grid-64 normalised: identical inside the home box
-            var nx := float(x) / 64.0 - 0.5
-            var nz := float(z) / 64.0 - 0.5
-            var h := 3.5 * exp(-(nx * nx + nz * nz) * 5.0)
-            h += 0.8 * sin(float(x) * 0.21) * cos(float(z) * 0.17)
-            h += 0.4 * sin(float(x) * 0.07 + float(z) * 0.11)
-            # rolling hills, ramped in outside the home box (cells 64..112)
-            var m := maxf(smoothstep(64.0, 112.0, float(x)), smoothstep(64.0, 112.0, float(z)))
-            h += m * ((fn.get_noise_2d(wx, wz) * 0.5 + 0.5) * 4.6 + fn2.get_noise_2d(wx, wz) * 2.2)
-            raw_heights[z * grid_size + x] = h
-
-
-func _quantize_all() -> void:
-    for i in heights.size():
-        heights[i] = round(raw_heights[i] / voxel_step) * voxel_step
 
 
 func _build_chunks() -> void:
@@ -164,7 +100,6 @@ func _build_chunks() -> void:
             # Double-sided: a winding-order slip would otherwise make patches of
             # the ground invisible (the classic "see-through terrain" bug).
             mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-            # per-vertex ground tinting (see _terrain_tint) multiplies the albedo
             mat.vertex_color_use_as_albedo = true
             if ground_texture != null:
                 mat.albedo_texture = ground_texture   # fine world-space detail
@@ -216,100 +151,57 @@ func _process(_delta: float) -> void:
         budget -= 1
 
 
-## Lower terrain in a circular falloff around a world-space point.
-## Accumulates in raw_heights; only marks chunks dirty when the QUANTIZED
-## height actually changes (thin ruts don't trigger rebuilds).
+## Lower terrain in a circular falloff around a world-space point. Deform is
+## pure data (terrain_data.gd); this wrapper marks the affected chunks dirty
+## when the QUANTIZED height actually changed (thin ruts don't rebuild).
 func deform(world_pos: Vector3, radius: float, depth: float) -> bool:
     deform_count += 1
-    var cx := int(floor(world_pos.x / cell_size))
-    var cz := int(floor(world_pos.z / cell_size))
-    var r_cells := int(ceil(radius / cell_size))
-    var changed := false
-    for dz in range(-r_cells, r_cells + 1):
-        var z := cz + dz
-        if z < 0 or z >= grid_size:
-            continue
-        for dx in range(-r_cells, r_cells + 1):
-            var x := cx + dx
-            if x < 0 or x >= grid_size:
-                continue
-            var d := sqrt(float(dx * dx + dz * dz)) * cell_size
-            if d > radius:
-                continue
-            var falloff := 1.0 - d / radius
-            var gidx := z * grid_size + x
-            # mud: wet ground gives way more under the same load (M1.6)
-            var eff_depth := depth * (1.0 + wetness * MUD_DEPTH_BONUS)
-            var nh := raw_heights[gidx] - eff_depth * falloff * falloff
-            raw_heights[gidx] = maxf(min_height, nh)
-            var q: float = round(raw_heights[gidx] / voxel_step) * voxel_step
-            if q != heights[gidx]:
-                heights[gidx] = q
-                changed = true
+    var changed := data.deform(world_pos, radius, depth)
     if changed:
+        var cx := int(floor(world_pos.x / cell_size))
+        var cz := int(floor(world_pos.z / cell_size))
+        var r_cells := int(ceil(radius / cell_size))
         _mark_dirty_around(cx, cz, r_cells)
     return changed
 
 
 ## Deform along a segment (wheel ruts).
 func rut(from: Vector3, to: Vector3, radius: float, depth: float) -> void:
-    var dist := from.distance_to(to)
-    var steps := maxi(1, int(ceil(dist / (cell_size * 0.5))))
-    for s in steps:
-        var t := float(s) / float(steps)
-        deform(from.lerp(to, t), radius, depth)
+    data.rut(from, to, radius, depth)
 
 
-## Wear the grass down to bare dirt (0..1 per cell, circular falloff). Chunks
-## are re-queued only when a cell crosses a 0.2 visual step, so a slow trample
-## path recolours progressively without rebuilding every frame.
+## Wear the grass down to bare dirt; re-queue chunks when a cell crosses a
+## 0.2 visual step so a slow trample path recolours progressively.
 func trample(world_pos: Vector3, radius: float, amount: float) -> void:
-    var cx := int(floor(world_pos.x / cell_size))
-    var cz := int(floor(world_pos.z / cell_size))
-    var r_cells := int(ceil(radius / cell_size))
-    var changed := false
-    for dz in range(-r_cells, r_cells + 1):
-        var z := cz + dz
-        if z < 0 or z >= grid_size:
-            continue
-        for dx in range(-r_cells, r_cells + 1):
-            var x := cx + dx
-            if x < 0 or x >= grid_size:
-                continue
-            var d := sqrt(float(dx * dx + dz * dz)) * cell_size
-            if d > radius:
-                continue
-            var falloff := 1.0 - d / radius
-            var gidx := z * grid_size + x
-            var old := trampled[gidx]
-            var nv := clampf(old + amount * falloff, 0.0, 1.0)
-            trampled[gidx] = nv
-            if int(old / 0.2) != int(nv / 0.2):
-                changed = true
+    var changed := data.trample(world_pos, radius, amount)
     if changed:
+        var cx := int(floor(world_pos.x / cell_size))
+        var cz := int(floor(world_pos.z / cell_size))
+        var r_cells := int(ceil(radius / cell_size))
         _mark_dirty_around(cx, cz, r_cells)
-
-
-func _trample_at_world(x: float, z: float) -> float:
-    var cx := clampi(int(floor(x / cell_size)), 0, grid_size - 1)
-    var cz := clampi(int(floor(z / cell_size)), 0, grid_size - 1)
-    return trampled[cz * grid_size + cx]
 
 
 ## Rain softens the ground (M1.6): ruts sink deeper (applied in deform()),
 ## traction drops (read by the tractor), and the ground turns a darker, wetter
 ## brown. Call with 0..1.
 func set_wetness(w: float) -> void:
-    wetness = clampf(w, 0.0, 1.0)
+    data.set_wetness(w)
+    _retint_chunks()
+
+
+func _retint_chunks() -> void:
     var tint := DRY_COLOR.lerp(MUD_COLOR, wetness)
     for mat in _chunk_mats:
         mat.albedo_color = tint
 
 
 func height_at(world_x: float, world_z: float) -> float:
-    var x := clampi(int(floor(world_x / cell_size)), 0, grid_size - 1)
-    var z := clampi(int(floor(world_z / cell_size)), 0, grid_size - 1)
-    return heights[z * grid_size + x]
+    return data.height_at(world_x, world_z)
+
+
+## Forwarded to the data object (vehicle_test.gd reads the trample mask).
+func _trample_at_world(x: float, z: float) -> float:
+    return data.trample_at_world(x, z)
 
 
 ## Number of chunks whose mesh has been built (F3 overlay; streaming later).
@@ -322,14 +214,13 @@ func loaded_chunks() -> int:
 
 
 func world_size() -> float:
-    return float(grid_size) * cell_size
+    return data.world_size()
 
 
 ## M1.4 save/load: adopt restored height arrays and rebuild every chunk.
 ## (Public so game.gd can restore without reaching into private rebuilds.)
 func restore_saved_heights(h: PackedFloat32Array, raw: PackedFloat32Array) -> void:
-    heights = h
-    raw_heights = raw
+    data.restore_saved_heights(h, raw)
     _rebuild_all()
 
 
@@ -382,10 +273,10 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
         for vx in n:
             var gx := x0 + vx
             var gz := z0 + vz
-            var h := _vertex_height(gx, gz)
+            var h := data.vertex_height(gx, gz)
             verts[vz * n + vx] = Vector3(float(gx) * cell_size, h, float(gz) * cell_size)
-            var hx := _vertex_height(mini(gx + 1, grid_size), gz) - _vertex_height(maxi(gx - 1, 0), gz)
-            var hz := _vertex_height(gx, mini(gz + 1, grid_size)) - _vertex_height(gx, maxi(gz - 1, 0))
+            var hx := data.vertex_height(mini(gx + 1, data.grid_size), gz) - data.vertex_height(maxi(gx - 1, 0), gz)
+            var hz := data.vertex_height(gx, mini(gz + 1, data.grid_size)) - data.vertex_height(gx, maxi(gz - 1, 0))
             norms[vz * n + vx] = Vector3(-hx / (2.0 * cell_size), 1.0, -hz / (2.0 * cell_size)).normalized()
             cols[vz * n + vx] = _terrain_tint(float(gx) * cell_size, float(gz) * cell_size, h)
             # world-space planar UVs so the ground detail texture tiles seamlessly
@@ -410,10 +301,10 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
         for x in chunk_size:
             var gx := x0 + x
             var gz := z0 + z
-            var p00 := Vector3(float(gx) * cell_size, _cell_height(gx, gz), float(gz) * cell_size)
-            var p10 := Vector3(float(gx + 1) * cell_size, _cell_height(gx + 1, gz), float(gz) * cell_size)
-            var p01 := Vector3(float(gx) * cell_size, _cell_height(gx, gz + 1), float(gz + 1) * cell_size)
-            var p11 := Vector3(float(gx + 1) * cell_size, _cell_height(gx + 1, gz + 1), float(gz + 1) * cell_size)
+            var p00 := Vector3(float(gx) * cell_size, data.cell_height(gx, gz), float(gz) * cell_size)
+            var p10 := Vector3(float(gx + 1) * cell_size, data.cell_height(gx + 1, gz), float(gz) * cell_size)
+            var p01 := Vector3(float(gx) * cell_size, data.cell_height(gx, gz + 1), float(gz + 1) * cell_size)
+            var p11 := Vector3(float(gx + 1) * cell_size, data.cell_height(gx + 1, gz + 1), float(gz + 1) * cell_size)
             faces[p] = p00
             faces[p + 1] = p01
             faces[p + 2] = p10
@@ -437,26 +328,6 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     mesh_rebuilt.emit(dt, deform_count)
 
 
-func _cell_height(x: int, z: int) -> float:
-    x = clampi(x, 0, grid_size - 1)
-    z = clampi(z, 0, grid_size - 1)
-    return heights[z * grid_size + x]
-
-
-func _vertex_height(x: int, z: int) -> float:
-    # average of the 4 cells touching this vertex for smoother shading
-    var x0 := clampi(x - 1, 0, grid_size - 1)
-    var z0 := clampi(z - 1, 0, grid_size - 1)
-    var x1 := clampi(x, 0, grid_size - 1)
-    var z1 := clampi(z, 0, grid_size - 1)
-    var h := (_cell_height(x0, z0) + _cell_height(x1, z0)
-            + _cell_height(x0, z1) + _cell_height(x1, z1))
-    return h * 0.25
-
-
-## A dark "earth" apron around the island. The heightfield is an open surface
-## with no underside, so without this the player can see straight under the
-## map from the edges. Static — deformation never reaches the border.
 func _build_skirt() -> void:
     var n := grid_size + 1
     var w := float(grid_size) * cell_size
@@ -483,7 +354,7 @@ func _build_skirt() -> void:
                 1: px = float(i) * cell_size; pz = w; gx = i; gz = grid_size
                 2: px = 0.0; pz = float(i) * cell_size; gx = 0; gz = i
                 3: px = w; pz = float(i) * cell_size; gx = grid_size; gz = i
-            verts.append(Vector3(px, _vertex_height(gx, gz), pz))
+            verts.append(Vector3(px, data.vertex_height(gx, gz), pz))
             norms.append(out_n)
             verts.append(Vector3(px, bottom, pz))
             norms.append(out_n)
@@ -534,7 +405,7 @@ func _terrain_tint(x: float, z: float, h: float) -> Color:
     var dry_amt := clampf((h - 1.4) / 2.8, 0.0, 1.0) * 0.75
     var c := g.lerp(earth, dry_amt)
     # trampled ground: grass worn to bare trodden earth under wheels/feet
-    var tr := _trample_at_world(x, z)
+    var tr := data.trample_at_world(x, z)
     if tr > 0.0:
         c = c.lerp(TRAMPLE_COLOR, clampf(tr * 1.15, 0.0, 0.9))
     var grain := sin(x * 6.7 + z * 3.1) * 0.03 + n3 * 0.02   # fine grain
