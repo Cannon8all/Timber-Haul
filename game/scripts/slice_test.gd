@@ -115,7 +115,7 @@ func _phase_cut() -> void:
         print("[slice] fell_in_facing_direction: %s (dot=%.2f)" % [dot > 0.7, dot])
         phase = 4
         frames = 0  # rebase for the post-fall phase
-    elif frames > 131 + 420:   # Phase 6.1: two 1.6 s holds plus fall lag on the new map
+    elif frames > 131 + 600:   # Phase 6.1: two 1.6 s holds plus fall lag on the new map
         player.cutting = false
         checks["tree_fell"] = false
         checks["fell_in_facing_direction"] = false

@@ -76,16 +76,30 @@ func _physics_process(delta: float) -> void:
     rotation.y = look_yaw
     move_and_slide()
     # Phase 6.1 — teleports and chunk streaming can drop a body below a
-    # surface that isn't loaded yet: snap back onto it instead of falling
-    # through the world forever (fires only when we are actually buried)
-    var g := get_parent()
-    var ground_y: float = 0.0
-    if g != null and g.get("terrain") != null:
-        ground_y = g.terrain.height_at(global_position.x, global_position.z)
-    if ground_y > 0.0 and not is_on_floor() and velocity.y <= 0.0 \
-            and ground_y - global_position.y > 1.0:
-        global_position = Vector3(global_position.x, ground_y + 0.2, global_position.z)
-        velocity = Vector3.ZERO
+    # surface (unloaded chunks, quantized heights vs collider tops): probe
+    # for the real surface and snap back onto it instead of staying buried
+    # and stuck forever
+    if not is_on_floor() and velocity.y <= 0.0:
+        var space := get_world_3d().direct_space_state
+        var from := global_position + Vector3(0, 2.0, 0)
+        var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -8.0, 0))
+        q.exclude = [get_rid()]   # never hit our own capsule from above
+        var hit := space.intersect_ray(q)
+        if not hit.is_empty():
+            var top: float = hit["position"].y
+            if global_position.y < top - 0.1:
+                global_position = Vector3(global_position.x, top + 0.15, global_position.z)
+                velocity = Vector3.ZERO
+        else:
+            # no collider yet (chunks still streaming in): the terrain data
+            # knows the surface before the collider does, so a teleport into
+            # an unloaded region snaps to the data instead of sinking
+            var g := get_parent()
+            if g != null and g.get("terrain") != null:
+                var gy: float = g.terrain.height_at(global_position.x, global_position.z)
+                if global_position.y < gy - 1.0:
+                    global_position = Vector3(global_position.x, gy + 0.2, global_position.z)
+                    velocity = Vector3.ZERO
     _update_cut(delta)
     # NOTE: F (pickup/load) and Q (drop/unload) are handled in game.gd, which
     # knows about the trailer; the player only exposes try_pickup_log/drop_log.
