@@ -78,6 +78,65 @@ func build_environment() -> void:
 
 ## Invisible boundary walls (port of the M0 benchmark): walking off the world
 ## would be a softlock, and the GDD forbids those.
+## Phase 6.3 — the MAP.md river, live: a water ribbon following the
+## channel, a floating log riding the current down from the log landing,
+## and the log jam holding Jam Bend until it is cleared.
+var river_water: MeshInstance3D
+var float_log: RigidBody3D
+var river_jam: Node3D
+
+
+func build_river_water() -> void:
+    # Phase 6.3 — water ribbon: one flat plane per river segment, sitting
+    # at the water surface of its ends (the bed steps, so each reach gets
+    # its own level; the joints read as small weirs, which is honest)
+    var mat := StandardMaterial3D.new()
+    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.albedo_color = Color(0.15, 0.45, 0.75, 0.55)
+    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    river_water = MeshInstance3D.new()
+    game.add_child(river_water)
+    var n := MapData.RIVER.size()
+    for i in n - 1:
+        var a: Vector3 = MapData.water_point(i)
+        var b: Vector3 = MapData.water_point(i + 1)
+        var mid := (a + b) * 0.5
+        var flat := Vector3(b.x - a.x, 0.0, b.z - a.z)
+        var plane := PlaneMesh.new()
+        plane.size = Vector2(flat.length(), MapData.RIVER_HALF * 2.0)
+        var seg := MeshInstance3D.new()
+        seg.mesh = plane
+        seg.material_override = mat
+        river_water.add_child(seg)
+        seg.global_position = mid
+        seg.rotation.y = atan2(flat.x, flat.z) - PI / 2.0
+    # the floating log: rides the current from the first waypoint down
+    float_log = RigidBody3D.new()
+    float_log.set_script(load("res://scripts/float_log.gd"))
+    var path := PackedVector3Array()
+    for i in n:
+        path.append(MapData.water_point(i))
+    float_log.path = path
+    game.add_child(float_log)
+    float_log.global_position = path[0] + Vector3(0, 0.6, 0)
+    var log_mesh := MeshInstance3D.new()
+    var cm := CylinderMesh.new()
+    cm.height = 4.0
+    cm.top_radius = 0.25
+    cm.bottom_radius = 0.25
+    log_mesh.mesh = cm
+    log_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+    var lm := StandardMaterial3D.new()
+    lm.albedo_color = Color(0.42, 0.26, 0.12)
+    log_mesh.material_override = lm
+    float_log.add_child(log_mesh)
+    # and the jam: piled across the channel at Jam Bend (610, 670)
+    river_jam = Node3D.new()
+    river_jam.set_script(load("res://scripts/river_jam.gd"))
+    game.add_child(river_jam)
+    river_jam.global_position = MapData.water_point(3)
+
+
 func build_walls() -> void:
     var span := game.terrain.world_size()
     var h := 8.0

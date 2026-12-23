@@ -226,3 +226,12 @@ static func road_weight(wx: float, wz: float) -> float:
             var w := 1.0 - smoothstep(ROAD_HALF, ROAD_HALF + ROAD_SHOULDER, d)
             best = maxf(best, w)
     return best
+
+## Phase 6.3 — the water surface above each river waypoint: a constant
+## depth above the bed so the channel stays wet along its whole length.
+const WATER_DEPTH := 0.9
+
+
+static func water_point(i: int) -> Vector3:
+    var pt: Array = RIVER[i]
+    return Vector3(float(pt[0]), float(pt[2]) + WATER_DEPTH, float(pt[1]))

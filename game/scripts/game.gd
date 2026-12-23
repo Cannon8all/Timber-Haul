@@ -101,6 +101,7 @@ func _ready() -> void:
     first_job.game = self
     add_child(first_job)
     world.build_terrain()
+    world.build_river_water()   # Phase 6.3: water, floating log, jam
     world.build_environment()
     world.build_walls()
     world.spawn_trees()

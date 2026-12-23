@@ -48,6 +48,10 @@ func _build_water() -> void:
 
 func _build_river() -> void:
     float_log = _make_log(Vector3(10.0, WATER_Y + 1.5, 27.88))
+    # Phase 6.3 — the float follows the river path: straight across the
+    # little valley, the same code the big map's meandering river uses
+    float_log.path = PackedVector3Array([
+        Vector3(4.0, WATER_Y, 24.0), Vector3(44.0, WATER_Y, 24.0)])
     jam = Node3D.new()
     jam.set_script(load("res://scripts/river_jam.gd"))
     add_child(jam)
