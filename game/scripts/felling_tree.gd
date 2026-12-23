@@ -167,6 +167,7 @@ func buck_cut(aim: Vector3) -> LogProp:
     var par: Node = get_parent()
     if par != null and par.get("logs") != null:
         log.value = WoodSpecies.log_value(species)   # Phase 2.7: price by species
+        log.species = species                        # Phase 4.1: load sheet
         par.logs.append(log)
         par.add_child(log)
     else:

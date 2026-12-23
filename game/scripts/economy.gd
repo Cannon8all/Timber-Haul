@@ -40,6 +40,16 @@ func trailer_at_mill() -> bool:
     return abs(tp.x - mp.x) < 3.5 and abs(tp.z - mp.z) < 3.5
 
 
+## Phase 4.1 — the same box check for the player, so the sawmill load
+## sheet can open while standing at the mill.
+func player_at_mill() -> bool:
+    if game.player == null or mill_zone == null:
+        return false
+    var pp := game.player.global_position
+    var mp := mill_zone.global_position
+    return abs(pp.x - mp.x) < 3.5 and abs(pp.z - mp.z) < 3.5
+
+
 ## Sell everything on the trailer when it rolls into the mill zone.
 func sell_trailer_logs() -> void:
     var count := game.trailer.loaded_logs.size()

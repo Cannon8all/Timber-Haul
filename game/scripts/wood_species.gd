@@ -35,6 +35,7 @@ static func apply_to_log(log: Node, species: String) -> void:
     if log == null:
         return
     log.set("value", log_value(species))
+    log.set("species", species if is_valid(species) else DEFAULT_SPECIES)
 
 
 ## Deterministic species for a stable tree id: the same tree is always the

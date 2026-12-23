@@ -11,6 +11,10 @@ var _debug_overlay := false
 var _debug_tick := 0.0
 var toast_label: Label                     ## Phase 3.5 service toast
 var toast_timer := 0.0
+var _mill_panel: PanelContainer            ## Phase 4.1 load sheet
+var _mill_title: Label
+var _mill_rows: Label
+var _mill_hint: Label
 
 
 func build() -> void:
@@ -58,6 +62,37 @@ func build() -> void:
     layer.add_child(_debug_label)
     game.economy.money_changed.connect(func(_a: int) -> void: update())
     game.player.logs_changed.connect(func(_c: int) -> void: update())
+    # Phase 4.1 — sawmill load sheet: species, size and price per log
+    _mill_panel = PanelContainer.new()
+    _mill_panel.anchor_left = 1.0
+    _mill_panel.anchor_top = 0.0
+    _mill_panel.offset_left = -340.0
+    _mill_panel.offset_right = -16.0
+    _mill_panel.offset_top = 180.0
+    _mill_panel.offset_bottom = 620.0
+    var msb := StyleBoxFlat.new()
+    msb.bg_color = Color(0.08, 0.07, 0.06, 0.82)
+    msb.set_corner_radius_all(6)
+    msb.content_margin_left = 12.0
+    msb.content_margin_right = 12.0
+    msb.content_margin_top = 10.0
+    msb.content_margin_bottom = 10.0
+    _mill_panel.add_theme_stylebox_override("panel", msb)
+    _mill_panel.visible = false
+    var mvb := VBoxContainer.new()
+    _mill_panel.add_child(mvb)
+    _mill_title = Label.new()
+    _mill_title.text = "SAWMILL — LOAD SHEET"
+    style_hud_text(_mill_title)
+    mvb.add_child(_mill_title)
+    _mill_rows = Label.new()
+    style_hud_text(_mill_rows)
+    mvb.add_child(_mill_rows)
+    _mill_hint = Label.new()
+    _mill_hint.text = "Roll the trailer into the yard to sell."
+    style_hud_text(_mill_hint)
+    mvb.add_child(_mill_hint)
+    layer.add_child(_mill_panel)
     # Phase 3.5 — transient service toast (hitch, flip recovery, tow home)
     toast_label = Label.new()
     toast_label.anchor_left = 0.5
@@ -97,10 +132,42 @@ func frame(delta: float) -> void:
         if _debug_tick >= 0.25:
             _debug_tick = 0.0
             _debug_label.text = debug_stats_text()
+    _update_mill_sheet()
     if toast_timer > 0.0:
         toast_timer -= delta
         if toast_timer <= 0.0 and toast_label != null:
             toast_label.visible = false
+
+
+## Phase 4.1 — the load sheet follows the player into the mill zone and
+## lists every log on the trailer or in hand: species, size, price.
+func _update_mill_sheet() -> void:
+    if game.economy.player_at_mill() or game.economy.trailer_at_mill():
+        _mill_panel.visible = true
+        _mill_rows.text = _mill_sheet_text()
+    else:
+        _mill_panel.visible = false
+
+
+func _mill_sheet_text() -> String:
+    var lines := PackedStringArray()
+    var total := 0
+    var logs: Array = []
+    if game.trailer != null:
+        logs.append_array(game.trailer.loaded_logs)
+    if game.player != null:
+        logs.append_array(game.player.carried_logs)
+    for log in logs:
+        if is_instance_valid(log):
+            lines.append("%-6s %4.1f m  $%d" % [
+                String(log.species).capitalize(), float(log.length_m),
+                int(log.value)])
+            total += int(log.value)
+    if lines.is_empty():
+        lines.append("(empty bed — cut and load some timber)")
+    lines.append("")
+    lines.append("TOTAL  $%d" % total)
+    return "\n".join(lines)
 
 
 ## Phase 3.5 — show a short service message for three seconds.

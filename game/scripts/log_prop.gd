@@ -6,6 +6,9 @@ const Tex := preload("res://scripts/textures.gd")
 
 var value: int = 25
 var carrier: Node = null  ## the Player carrying this log, or null
+## Phase 4.1 — the sawmill load sheet reads these per log
+var species := "pine"
+var length_m := 2.2
 var _cyl: CylinderShape3D
 var _cm: CylinderMesh
 
@@ -50,3 +53,4 @@ func _ready() -> void:
 func set_length(m: float) -> void:
     _cyl.height = m
     _cm.height = m
+    length_m = m
