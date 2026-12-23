@@ -49,27 +49,12 @@ func frame(delta: float) -> void:
 
 ## Scripted trailer follow: lerp the trailer toward a point behind the
 ## tractor and yaw it to face the tractor. Reliable (no joint to blow up).
-const TRAILER_HITCH_DIST := 3.15
-const TRAILER_FOLLOW_SPEED := 8.0  # lerp rate per second
 
 
-func update_trailer_follow(delta: float) -> void:
-    if game.tractor == null or game.trailer == null:
-        return
-    var fwd := -game.tractor.global_transform.basis.z
-    fwd.y = 0.0
-    if fwd.length() < 0.1:
-        return
-    fwd = fwd.normalized()
-    var target := game.tractor.global_position - fwd * TRAILER_HITCH_DIST
-    target.y = game.terrain.height_at(target.x, target.z) + game.trailer.rest_height
-    var alpha := clampf(TRAILER_FOLLOW_SPEED * delta, 0.0, 1.0)
-    game.trailer.global_position = game.trailer.global_position.lerp(target, alpha)
-    var to_tractor := game.tractor.global_position - game.trailer.global_position
-    to_tractor.y = 0.0
-    if to_tractor.length() > 0.2:
-        var target_yaw := atan2(-to_tractor.x, -to_tractor.z)
-        game.trailer.rotation.y = lerp_angle(game.trailer.rotation.y, target_yaw, alpha)
+## Phase 3.2: the trailer is a physics body on a hinge hitch now — the
+## scripted follower is gone. Kept as a no-op so game.gd's call site stands.
+func update_trailer_follow(_delta: float) -> void:
+    pass
 
 
 ## T — hop in / out of the tractor. While driving, WASD steers (the tractor

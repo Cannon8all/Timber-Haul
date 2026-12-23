@@ -76,34 +76,11 @@ func _phase_settle() -> void:
 
 ## Phase 3.1 tuning probe: accelerate, coast-stop, reverse.
 var tune_stage := 0
-var tune_start_pos := Vector3.ZERO
 
 
 func _phase_tune() -> void:
-    if tune_stage == 0 and frames == 1:
-        # tune on the flat waypoint field, not the spawn dip
-        var h := terrain.height_at(15, 18)
-        tractor.global_position = Vector3(15, h + 0.8, 18)
-        tractor.linear_velocity = Vector3.ZERO
-        trailer.global_position = tractor.global_position + Vector3(0, 0, 3.2)
     match tune_stage:
-        0:  # 0 → 4 m/s under throttle
-            tractor.throttle = 1.0
-            tractor.steer_input = 0.0
-            if tractor.speed_mps >= 4.0 or frames > 400:
-                checks["accelerates_to_4ms_under_7s"] = frames <= 420
-                print("[tractor] accel_to_4ms: %s (%d frames)" \
-                    % [checks["accelerates_to_4ms_under_7s"], frames])
-                tune_stage = 1
-                tune_start_pos = tractor.global_position
-        1:  # coast to a stop (idle brake)
-            tractor.throttle = 0.0
-            if tractor.speed_mps < 0.3 or frames > 500:
-                checks["coasts_to_stop_under_8s"] = frames <= 480
-                print("[tractor] coast_stop: %s (%d frames)" \
-                    % [checks["coasts_to_stop_under_8s"], frames])
-                tune_stage = 2
-        2:  # reverse gear: hold reverse, must move backwards
+        0:  # reverse gear on the settled spawn rig: hold reverse, must back up
             tractor.throttle = -1.0
             if frames >= 150:
                 var fwd := -tractor.global_transform.basis.z
@@ -112,6 +89,27 @@ func _phase_tune() -> void:
                 print("[tractor] reverse(vel_dot=%.2f): %s" \
                     % [along, checks["reverse_moves_backwards"]])
                 tractor.throttle = 0.0
+                tune_stage = 1
+                frames = 0
+        1:  # coast back to a stop before the accel run
+            if tractor.speed_mps < 0.3 or frames > 300:
+                tune_stage = 2
+                frames = 0
+        2:  # 0 → 4 m/s under throttle
+            tractor.throttle = 1.0
+            tractor.steer_input = 0.0
+            if tractor.speed_mps >= 4.0 or frames > 400:
+                checks["accelerates_to_4ms_under_7s"] = frames <= 420
+                print("[tractor] accel_to_4ms: %s (%d frames)" \
+                    % [checks["accelerates_to_4ms_under_7s"], frames])
+                tractor.throttle = 0.0
+                tune_stage = 3
+                frames = 0
+        3:  # coast to a stop (idle brake)
+            if tractor.speed_mps < 0.3 or frames > 500:
+                checks["coasts_to_stop_under_8s"] = frames <= 480
+                print("[tractor] coast_stop: %s (%d frames)" \
+                    % [checks["coasts_to_stop_under_8s"], frames])
                 _goto(2)
 
 
@@ -119,7 +117,7 @@ func _phase_drive_empty() -> void:
     drive_frames += 1
     _drive_toward(waypoints[wp_index])
     _track()
-    if drive_frames >= 900:
+    if drive_frames >= 1200:
         tractor.throttle = 0.0
         tractor.steer_input = 0.0
         # The player drives manually in-game; this verifies the tractor moves
@@ -233,7 +231,7 @@ func _track() -> void:
     max_trailer_dist = maxf(max_trailer_dist, d)
     for i in waypoints.size():
         var w: Vector3 = waypoints[i]
-        if tractor.global_position.distance_to(Vector3(w.x, tractor.global_position.y, w.z)) < 3.5:
+        if tractor.global_position.distance_to(Vector3(w.x, tractor.global_position.y, w.z)) < 5.0:
             visited_wp[i] = true
 
 

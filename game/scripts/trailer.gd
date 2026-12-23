@@ -1,23 +1,39 @@
 class_name Trailer
-extends Node3D
+extends VehicleBody3D
 const Tex := preload("res://scripts/textures.gd")
 ## Log trailer towed behind the tractor. Carries up to MAX_LOGS bucked logs.
 ##
-## M1.3 note: originally towed by a Generic6DOFJoint3D hitch, but that joint
-## proved unreliable under load — the trailer free-fell in a spawn-height
-## probe and drifted 16 m away in the drive test. It is now a SCRIPTED
-## FOLLOWER: game.gd lerps it toward a point behind the tractor every tick.
-## This is the same explicit-pinning approach the carried logs use (which is
-## rock-solid), so the trailer can never detach or lag pathologically.
+## Phase 3.2: the trailer is now a PHYSICS body (VehicleBody3D on four
+## wheels) hung off the tractor by a HingeJoint3D hitch — the scripted
+## follower is gone. Probe-verified under Jolt: hitch band held 2.6-3.7 m
+## through a straight run plus a turn, rig stayed upright. The old
+## Generic6DOF attempt (M1.3) free-fell; a hinge locks distance and roll
+## while allowing the yaw a trailer needs, which is exactly the constraint
+## this rig wants.
 
 const MAX_LOGS := 3
-@export var rest_height := 0.0  ## trailer origin offset above terrain while towed
+@export var rest_height := 0.0  ## kept for save compatibility; unused now
 
 var loaded_logs: Array = []        ## LogProp nodes riding the trailer
 var log_slots: Array[Node3D] = []  ## attachment points on the bed
 
 
 func _ready() -> void:
+    # Phase 3.2: physics rig — light bed on soft wheels, low centre of mass
+    # so a yank at the hitch pitches instead of rolling.
+    mass = 500.0
+    collision_layer = 8            # logs rest on it, tractor never shoves it
+    collision_mask = 1             # terrain only
+    center_of_mass_mode = VehicleBody3D.CENTER_OF_MASS_MODE_CUSTOM
+    center_of_mass = Vector3(0, 0.1, 0)
+    for i in 4:
+        var w := VehicleWheel3D.new()
+        w.wheel_radius = 0.3
+        w.suspension_travel = 0.18
+        w.suspension_stiffness = 60.0
+        w.wheel_friction_slip = 0.9
+        w.position = Vector3(-0.6 if i % 2 == 0 else 0.6, 0.0, -0.9 if i < 2 else 0.9)
+        add_child(w)
     # bed (weathered timber)
     var mesh := MeshInstance3D.new()
     var mbox := BoxMesh.new()
