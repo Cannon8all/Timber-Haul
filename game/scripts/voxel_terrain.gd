@@ -270,6 +270,11 @@ func _update_streaming() -> void:
 ## Phase 1.6/1.9 — one low-detail ground mesh for the whole map: coarse
 ## quads sampled from the data, no collision, sunk 5 cm so full-detail
 ## chunks always draw on top of it. Rebuilt after a save restore.
+## Phase 5.2 — graphics quality rebuilds the distant mesh at a new stride.
+func rebuild_far() -> void:
+    _build_far_mesh()
+
+
 func _build_far_mesh() -> void:
     if _far_mi != null and is_instance_valid(_far_mi):
         _far_mi.queue_free()

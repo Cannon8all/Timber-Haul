@@ -43,6 +43,8 @@ var interaction: TimberInteraction
 var progression: Node
 var upgrades: Node
 var jobs_board: Node
+## Phase 5.2 — pause menu overlay (PROCESS_MODE_ALWAYS, see pause_menu.gd)
+var pause_menu: CanvasLayer
 
 ## Economy state lives in economy.gd now. Forwarding properties keep the
 ## old API (game.money, game.logs, game.mill_zone, game.mill_pos,
@@ -91,6 +93,8 @@ func _ready() -> void:
     add_child(progression)
     add_child(upgrades)
     add_child(jobs_board)
+    pause_menu = load("res://scripts/pause_menu.gd").new()
+    add_child(pause_menu)
     world.build_terrain()
     world.build_environment()
     world.build_walls()
@@ -261,6 +265,12 @@ func _unhandled_input(event: InputEvent) -> void:
                 buy_upgrade("engine")
             KEY_3:
                 buy_upgrade("saw")
+            KEY_ESCAPE:
+                if pause_menu != null:
+                    if pause_menu.visible:
+                        pause_menu.close()
+                    else:
+                        pause_menu.open()
 
 
 ## Phase 4.2 — the shop only lives at the mill: keys 1/2/3 buy the rows
