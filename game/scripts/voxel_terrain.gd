@@ -432,6 +432,8 @@ func _compute_chunk_arrays(req: Dictionary) -> Dictionary:
             uvs[vz * n + vx] = Vector2(float(gx) * cell * 0.25, float(gz) * cell * 0.25)
 
     # --- collision faces (same cells, trimesh) ---
+    # Phase 1.7: corners use the SAME averaged vertex heights as the mesh,
+    # so collision matches the visible ground (no invisible steps or gaps).
     var faces := PackedVector3Array()
     faces.resize(cs * cs * 6)
     var p := 0
@@ -439,10 +441,10 @@ func _compute_chunk_arrays(req: Dictionary) -> Dictionary:
         for x in cs:
             var gx := x0 + x
             var gz := z0 + z
-            var p00 := Vector3(float(gx) * cell, _sq_cell(hs, w, x0, z0, gx, gz), float(gz) * cell)
-            var p10 := Vector3(float(gx + 1) * cell, _sq_cell(hs, w, x0, z0, gx + 1, gz), float(gz) * cell)
-            var p01 := Vector3(float(gx) * cell, _sq_cell(hs, w, x0, z0, gx, gz + 1), float(gz + 1) * cell)
-            var p11 := Vector3(float(gx + 1) * cell, _sq_cell(hs, w, x0, z0, gx + 1, gz + 1), float(gz + 1) * cell)
+            var p00 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz), float(gz) * cell)
+            var p10 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz), float(gz) * cell)
+            var p01 := Vector3(float(gx) * cell, _sq_vertex(hs, w, x0, z0, gx, gz + 1), float(gz + 1) * cell)
+            var p11 := Vector3(float(gx + 1) * cell, _sq_vertex(hs, w, x0, z0, gx + 1, gz + 1), float(gz + 1) * cell)
             faces[p] = p00
             faces[p + 1] = p01
             faces[p + 2] = p10
