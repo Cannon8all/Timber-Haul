@@ -21,6 +21,15 @@ signal mesh_rebuilt(rebuild_us: int, deform_count: int)
 @export var chunk_size: int = 8          ## cells per chunk side
 @export var min_height: float = -3.0
 @export var max_rebuilds_per_frame: int = 12  ## hitch guard
+## Phase 1.4 — chunk streaming: chunks within load_radius are built (mesh +
+## collision); beyond unload_radius they are unloaded again (hysteresis band
+## between the two so chunks don't flap at the boundary). Builds entering the
+## radius are capped per frame by stream_budget_per_frame.
+@export var load_radius: float = 100.0
+@export var unload_radius: float = 130.0
+@export var stream_budget_per_frame: int = 8
+## Who to keep loaded around, set by the game each frame (player or tractor).
+var streaming_center := Vector3.ZERO
 
 ## Phase 1.3 — pure data (heights, ruts, trample). Set in _ready.
 var data: TimberTerrainData
@@ -50,6 +59,7 @@ var _chunk_meshes: Array = []            ## MeshInstance3D per chunk
 var _chunk_bodies: Array = []            ## StaticBody3D per chunk
 var _chunk_dirty: Array = []             ## bool per chunk
 var _chunk_indices: Dictionary = {}      ## cached static index arrays per chunk
+var _chunk_loaded: Array = []            ## bool per chunk: mesh + collision exist
 
 var _deform_queue: Array = []            ## (chunk_x, chunk_z) pairs pending rebuild
 
@@ -79,7 +89,7 @@ func _ready() -> void:
     data.min_height = min_height
     data.setup(terrain_shape)
     _build_chunks()
-    _rebuild_all()
+    _init_streaming()
     _build_skirt()
 
 
@@ -116,7 +126,55 @@ func _build_chunks() -> void:
             add_child(body)
             _chunk_bodies.append(body)
             _chunk_dirty.append(false)
+            _chunk_loaded.append(false)
             _chunk_indices[idx] = _make_chunk_indices()
+
+
+## Phase 1.4 — build every chunk inside the load radius synchronously at
+## startup (the home area must be solid on frame one); the rest streams in.
+func _init_streaming() -> void:
+    var side := float(chunk_size) * cell_size
+    var focus := Vector2(streaming_center.x, streaming_center.z)
+    for cz in chunks_z:
+        for cx in chunks_x:
+            var c := Vector2((float(cx) + 0.5) * side, (float(cz) + 0.5) * side)
+            if c.distance_to(focus) <= load_radius:
+                _load_chunk(cx, cz)
+
+
+## Phase 1.4 — per frame: load chunks that entered the radius (budgeted),
+## unload chunks that left the unload radius.
+func _update_streaming() -> void:
+    var side := float(chunk_size) * cell_size
+    var focus := Vector2(streaming_center.x, streaming_center.z)
+    var budget := maxi(1, stream_budget_per_frame)
+    for cz in chunks_z:
+        for cx in chunks_x:
+            var idx := cz * chunks_x + cx
+            var c := Vector2((float(cx) + 0.5) * side, (float(cz) + 0.5) * side)
+            var d := c.distance_to(focus)
+            if d <= load_radius:
+                if not _chunk_loaded[idx] and budget > 0:
+                    budget -= 1
+                    _load_chunk(cx, cz)
+            elif d > unload_radius and _chunk_loaded[idx]:
+                _unload_chunk(idx)
+
+
+func _load_chunk(cx: int, cz: int) -> void:
+    var idx := cz * chunks_x + cx
+    if _chunk_loaded[idx]:
+        return
+    _chunk_loaded[idx] = true
+    _chunk_dirty[idx] = true
+    _rebuild_chunk(cx, cz)
+
+
+func _unload_chunk(idx: int) -> void:
+    _chunk_loaded[idx] = false
+    (_chunk_meshes[idx] as MeshInstance3D).mesh = null
+    var shape_node := (_chunk_bodies[idx] as StaticBody3D).get_child(0) as CollisionShape3D
+    shape_node.shape = null
 
 
 ## Static triangle indices for one chunk (never changes).
@@ -142,6 +200,7 @@ func _make_chunk_indices() -> PackedInt32Array:
 
 
 func _process(_delta: float) -> void:
+    _update_streaming()
     if _deform_queue.is_empty():
         return
     var budget := maxi(1, max_rebuilds_per_frame)
@@ -245,8 +304,10 @@ func _queue_chunk(x: int, z: int) -> void:
 func _rebuild_all() -> void:
     for z in chunks_z:
         for x in chunks_x:
-            _chunk_dirty[z * chunks_x + x] = true
-            _rebuild_chunk(x, z)
+            var idx := z * chunks_x + x
+            _chunk_dirty[idx] = true
+            if _chunk_loaded[idx]:
+                _rebuild_chunk(x, z)
 
 
 func _rebuild_chunk(cx: int, cz: int) -> void:
@@ -254,6 +315,8 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     var idx := cz * chunks_x + cx
     if not _chunk_dirty[idx]:
         return
+    if not _chunk_loaded[idx]:
+        return   # unloaded: stays dirty, gets built when it streams in
     _chunk_dirty[idx] = false
 
     var x0 := cx * chunk_size

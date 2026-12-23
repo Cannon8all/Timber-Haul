@@ -75,6 +75,7 @@ func _ready() -> void:
     world.build_walls()
     world.spawn_trees()
     world.spawn_player()
+    terrain.streaming_center = player.global_position   # Phase 1.4 streaming focus
     world.spawn_camera()
     world.spawn_tractor_and_trailer()
     world.build_mill()
@@ -184,6 +185,11 @@ func _update_hud() -> void:
 
 
 func _physics_process(delta: float) -> void:
+    # Phase 1.4 — chunk streaming follows the player (or the tractor while
+    # driving); terrain._process does the load/unload against this focus.
+    if terrain != null and player != null:
+        terrain.streaming_center = tractor.global_position \
+            if driving and tractor != null else player.global_position
     interaction.frame(delta)
     hud.frame(delta)
 
