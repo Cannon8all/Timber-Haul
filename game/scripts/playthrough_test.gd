@@ -149,7 +149,8 @@ func _phase_mission() -> void:
         game.mission_clear.cut_section()
     elif frames >= 8:
         checks["mission_completed"] = game.mission_clear.done
-        checks["mission_reward"] = game.money == money_before_mission + game.mission_clear.REWARD
+        # Phase 4.5: the creek mission also closes its jobs-board contract
+        checks["mission_reward"] = game.money == money_before_mission + game.mission_clear.REWARD + 90
         print("[play] mission: done=%s money=$%d (+$%d)" \
             % [checks["mission_completed"], game.money, game.money - money_before_mission])
         _goto(6)

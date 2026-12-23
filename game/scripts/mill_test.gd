@@ -160,7 +160,8 @@ func _phase_deliver_rest() -> void:
     if frames < 10:
         _teleport_to_mill()
         return
-    var expect: int = total_value   # Phase 2.7: species-priced, not flat
+    # Phase 4.5: three delivered logs also close the haul contract
+    var expect: int = total_value + 120
     checks["final_money_correct"] = game.money == expect
     checks["final_hud_correct"] = game.hud_label.text.contains("$%d" % expect)
     checks["all_delivered"] = player.carried_logs.is_empty()

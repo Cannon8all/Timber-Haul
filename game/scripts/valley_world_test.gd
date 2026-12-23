@@ -46,5 +46,8 @@ func _verify() -> void:
     # ... and gates the jobs board (log drive needs tier 3)
     checks["job_still_gated_at_tier2"] = not world.jobs.eligible_ids().has("log_drive")
     world.progression.add_xp(500)                    # -> tier 3
-    checks["job_opens_at_tier3"] = world.jobs.eligible_ids().has("log_drive")
+    # Phase 4.5: no tier unlocks an objectiveless job — the eligible set
+    # stays the two jobs the valley can actually see
+    checks["tier3_eligible_are_objective_jobs"] = \
+        world.jobs.eligible_ids() == ["clear_creek", "haul_timber"]
     checks["jobs_stocked"] = int(world.jobs.jobs.size()) >= 1

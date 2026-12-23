@@ -123,8 +123,9 @@ func _phase_rush_deliver() -> void:
 
 func _finish() -> void:
     checks["all_missions_done"] = mw.done and mc.done and mr.done
-    checks["final_money_correct"] = game.money == 380
-    print("[m1.5] final money=$%d (expect 380 = -20 fee +150 winch +100 clear +150 rush)" \
+    # Phase 4.5: clearing the creek also closes its jobs-board contract (+90)
+    checks["final_money_correct"] = game.money == 470
+    print("[m1.5] final money=$%d (expect 470 = -20 fee +150 winch +100 clear +150 rush +90 job)" \
         % game.money)
     var all_ok := true
     for k in checks:
