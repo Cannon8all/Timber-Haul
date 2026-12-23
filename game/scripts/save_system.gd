@@ -29,6 +29,9 @@ func collect_state() -> Dictionary:
             "fall_dir": v3_arr(t._fall_dir),
             "cut": t.cut,
             "fell": t.fell,
+            "species": t.species,   # Phase 2.7
+            "id": str(t.tree_id),   # Phase 2.8: string — JSON floats mangle int64
+            "bucks": t.buck_points,  # Phase 2.8: how far the stump has been bucked
         })
 
     var logs_arr: Array = []
@@ -146,7 +149,14 @@ func restore_trees(d: Dictionary) -> void:
         t.trunk_mass = float(sd.get("mass", TimberWorld.TREE_MASS[i % TimberWorld.TREE_MASS.size()]))
         game.add_child(t)  # in-tree BEFORE build() so joint paths resolve
         var o: Array = sd.get("origin", [0, 0, 0])
-        t.build(Vector3(float(o[0]), float(o[1]), float(o[2])))
+        t.species = String(sd.get("species", "pine"))   # Phase 2.7
+        t.build(Vector3(float(o[0]), float(o[1]), float(o[2])), Vector3.RIGHT, t.species)
+        t.tree_id = int(sd.get("id", "0"))           # Phase 2.8
+        var bucks: Array = sd.get("bucks", [])
+        var bp := PackedFloat32Array()
+        for b in bucks:
+            bp.append(float(b))
+        t.buck_points = bp
         t.felled.connect(game._on_tree_felled)
         game.trees.append(t)
         if bool(sd.get("cut", false)):

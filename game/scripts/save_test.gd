@@ -64,6 +64,9 @@ func _phase_snapshot_and_save() -> void:
             lp.y = terrain.height_at(lp.x, lp.z) + 0.25
             log.global_position = lp
             game.logs.append(log)
+        # Phase 2.8: a buck point must survive the save round-trip too
+        if game.trees.size() > 0:
+            game.trees[0].buck_points.append(2.5)
         return
     if frames < 45:  # let the logs settle before snapshotting
         return
@@ -72,7 +75,8 @@ func _phase_snapshot_and_save() -> void:
     snap_player = player.global_position
     snap_trees.clear()
     for t in game.trees:
-        snap_trees.append({"cut": t.cut, "fell": t.fell})
+        snap_trees.append({"cut": t.cut, "fell": t.fell,
+                "id": t.tree_id, "bucks": t.buck_points})
     snap_logs.clear()
     for n in get_tree().get_nodes_in_group("logs"):
         var log := n as LogProp
@@ -122,6 +126,14 @@ func _phase_verify() -> void:
             var s: Dictionary = snap_trees[i]
             if bool(t.cut) != bool(s.cut) or bool(t.fell) != bool(s.fell):
                 trees_ok = false
+            if int(t.tree_id) != int(s.id):          # Phase 2.8
+                trees_ok = false
+                print("[save] tree %d id mismatch: got %d want %d" \
+                    % [i, int(t.tree_id), int(s.id)])
+            if t.buck_points.size() != int(s.bucks.size()):
+                trees_ok = false
+                print("[save] tree %d bucks mismatch: got %d want %d" \
+                    % [i, t.buck_points.size(), int(s.bucks.size())])
     checks["tree_states_restored"] = trees_ok
 
     checks["player_restored"] = player.global_position.distance_to(snap_player) < 0.25
