@@ -53,6 +53,17 @@ var rebuild_time_max_us: int = 0
 var deform_count: int = 0
 var last_rebuild_us: int = 0
 
+# --- Phase 1.5 — worker-thread chunk building ---
+# Mesh/collision computation runs on a background thread; the main thread
+# only applies finished results (mesh + shape) and keeps the scene tree
+# untouched off-thread. Requests and responses are mutex-guarded queues.
+var _worker: Thread
+var _worker_on := false
+var _req_mutex := Mutex.new()
+var _resp_mutex := Mutex.new()
+var _req_queue: Array = []
+var _resp_queue: Array = []
+
 var chunks_x := 0
 var chunks_z := 0
 var _chunk_meshes: Array = []            ## MeshInstance3D per chunk
@@ -91,6 +102,35 @@ func _ready() -> void:
     _build_chunks()
     _init_streaming()
     _build_skirt()
+    _start_worker()
+
+
+func _exit_tree() -> void:
+    if _worker != null and _worker.is_started():
+        _worker_on = false
+        _worker.wait_to_finish()
+
+
+func _start_worker() -> void:
+    _worker_on = true
+    _worker = Thread.new()
+    _worker.start(_worker_loop)
+
+
+func _worker_loop() -> void:
+    while _worker_on:
+        var req: Dictionary = {}
+        _req_mutex.lock()
+        if not _req_queue.is_empty():
+            req = _req_queue.pop_front()
+        _req_mutex.unlock()
+        if req.is_empty():
+            OS.delay_msec(1)
+            continue
+        var res := _compute_chunk_arrays(req)
+        _resp_mutex.lock()
+        _resp_queue.append(res)
+        _resp_mutex.unlock()
 
 
 func _build_chunks() -> void:
@@ -139,7 +179,7 @@ func _init_streaming() -> void:
         for cx in chunks_x:
             var c := Vector2((float(cx) + 0.5) * side, (float(cz) + 0.5) * side)
             if c.distance_to(focus) <= load_radius:
-                _load_chunk(cx, cz)
+                _load_chunk(cx, cz, true)
 
 
 ## Phase 1.4 — per frame: load chunks that entered the radius (budgeted),
@@ -161,13 +201,13 @@ func _update_streaming() -> void:
                 _unload_chunk(idx)
 
 
-func _load_chunk(cx: int, cz: int) -> void:
+func _load_chunk(cx: int, cz: int, sync := false) -> void:
     var idx := cz * chunks_x + cx
     if _chunk_loaded[idx]:
         return
     _chunk_loaded[idx] = true
     _chunk_dirty[idx] = true
-    _rebuild_chunk(cx, cz)
+    _rebuild_chunk(cx, cz, sync)
 
 
 func _unload_chunk(idx: int) -> void:
@@ -201,6 +241,7 @@ func _make_chunk_indices() -> PackedInt32Array:
 
 func _process(_delta: float) -> void:
     _update_streaming()
+    _drain_responses()
     if _deform_queue.is_empty():
         return
     var budget := maxi(1, max_rebuilds_per_frame)
@@ -307,21 +348,65 @@ func _rebuild_all() -> void:
             var idx := z * chunks_x + x
             _chunk_dirty[idx] = true
             if _chunk_loaded[idx]:
-                _rebuild_chunk(x, z)
+                _rebuild_chunk(x, z, true)
 
 
-func _rebuild_chunk(cx: int, cz: int) -> void:
-    var t0 := Time.get_ticks_usec()
+func _rebuild_chunk(cx: int, cz: int, sync := false) -> void:
     var idx := cz * chunks_x + cx
     if not _chunk_dirty[idx]:
         return
     if not _chunk_loaded[idx]:
         return   # unloaded: stays dirty, gets built when it streams in
     _chunk_dirty[idx] = false
+    var req := _make_chunk_request(cx, cz)
+    if sync or _worker == null or not _worker.is_started():
+        _apply_chunk_result(_compute_chunk_arrays(req))
+    else:
+        # Phase 1.5: hand the build to the worker thread; the main thread
+        # only applies finished results (_drain_responses) and keeps the
+        # scene tree untouched off-thread.
+        _req_mutex.lock()
+        _req_queue.append(req)
+        _req_mutex.unlock()
 
+
+## Phase 1.5 — snapshot the chunk's height/trample neighbourhood (cells
+## x0-1 .. x0+n, clamped) so the worker never touches live data.
+func _make_chunk_request(cx: int, cz: int) -> Dictionary:
     var x0 := cx * chunk_size
     var z0 := cz * chunk_size
     var n := chunk_size + 1
+    var w := n + 2
+    var hs := PackedFloat32Array()
+    hs.resize(w * w)
+    var tr := PackedFloat32Array()
+    tr.resize(w * w)
+    for vz in w:
+        for vx in w:
+            var gxc := clampi(x0 - 1 + vx, 0, data.grid_size - 1)
+            var gzc := clampi(z0 - 1 + vz, 0, data.grid_size - 1)
+            var gidx := gzc * data.grid_size + gxc
+            hs[vz * w + vx] = data.heights[gidx]
+            tr[vz * w + vx] = data.trampled[gidx]
+    return {"cx": cx, "cz": cz, "x0": x0, "z0": z0, "n": n, "cs": chunk_size,
+            "cell": cell_size, "w": w, "hs": hs, "tr": tr,
+            "idx": _chunk_indices[cz * chunks_x + cx]}
+
+
+## Phase 1.5 — pure chunk computation (no scene tree, no live data reads):
+## vertices, normals, tint, UVs and collision faces from the request's
+## snapshot. Runs on the worker thread; the sync path (startup, restore)
+## calls the same function on the main thread, so both paths agree exactly.
+func _compute_chunk_arrays(req: Dictionary) -> Dictionary:
+    var t0 := Time.get_ticks_usec()
+    var x0: int = req["x0"]
+    var z0: int = req["z0"]
+    var n: int = req["n"]
+    var cs: int = req["cs"]
+    var cell: float = req["cell"]
+    var w: int = req["w"]
+    var hs: PackedFloat32Array = req["hs"]
+    var tr: PackedFloat32Array = req["tr"]
 
     # --- vertices + normals + tint + UVs (global heights, so seams match) ---
     var verts := PackedVector3Array()
@@ -336,38 +421,28 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
         for vx in n:
             var gx := x0 + vx
             var gz := z0 + vz
-            var h := data.vertex_height(gx, gz)
-            verts[vz * n + vx] = Vector3(float(gx) * cell_size, h, float(gz) * cell_size)
-            var hx := data.vertex_height(mini(gx + 1, data.grid_size), gz) - data.vertex_height(maxi(gx - 1, 0), gz)
-            var hz := data.vertex_height(gx, mini(gz + 1, data.grid_size)) - data.vertex_height(gx, maxi(gz - 1, 0))
-            norms[vz * n + vx] = Vector3(-hx / (2.0 * cell_size), 1.0, -hz / (2.0 * cell_size)).normalized()
-            cols[vz * n + vx] = _terrain_tint(float(gx) * cell_size, float(gz) * cell_size, h)
+            var h := _sq_vertex(hs, w, x0, z0, gx, gz)
+            verts[vz * n + vx] = Vector3(float(gx) * cell, h, float(gz) * cell)
+            var hx := _sq_vertex(hs, w, x0, z0, gx + 1, gz) - _sq_vertex(hs, w, x0, z0, gx - 1, gz)
+            var hz := _sq_vertex(hs, w, x0, z0, gx, gz + 1) - _sq_vertex(hs, w, x0, z0, gx, gz - 1)
+            norms[vz * n + vx] = Vector3(-hx / (2.0 * cell), 1.0, -hz / (2.0 * cell)).normalized()
+            cols[vz * n + vx] = _terrain_tint_core(float(gx) * cell, float(gz) * cell, h,
+                    _sq_cell(tr, w, x0, z0, gx, gz))
             # world-space planar UVs so the ground detail texture tiles seamlessly
-            uvs[vz * n + vx] = Vector2(float(gx) * cell_size * 0.25, float(gz) * cell_size * 0.25)
+            uvs[vz * n + vx] = Vector2(float(gx) * cell * 0.25, float(gz) * cell * 0.25)
 
-    var arrays := []
-    arrays.resize(Mesh.ARRAY_MAX)
-    arrays[Mesh.ARRAY_VERTEX] = verts
-    arrays[Mesh.ARRAY_NORMAL] = norms
-    arrays[Mesh.ARRAY_COLOR] = cols
-    arrays[Mesh.ARRAY_TEX_UV] = uvs
-    arrays[Mesh.ARRAY_INDEX] = _chunk_indices[idx]
-    var am := ArrayMesh.new()
-    am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-    _chunk_meshes[idx].mesh = am
-
-    # --- collision (same cells, trimesh) ---
+    # --- collision faces (same cells, trimesh) ---
     var faces := PackedVector3Array()
-    faces.resize(chunk_size * chunk_size * 6)
+    faces.resize(cs * cs * 6)
     var p := 0
-    for z in chunk_size:
-        for x in chunk_size:
+    for z in cs:
+        for x in cs:
             var gx := x0 + x
             var gz := z0 + z
-            var p00 := Vector3(float(gx) * cell_size, data.cell_height(gx, gz), float(gz) * cell_size)
-            var p10 := Vector3(float(gx + 1) * cell_size, data.cell_height(gx + 1, gz), float(gz) * cell_size)
-            var p01 := Vector3(float(gx) * cell_size, data.cell_height(gx, gz + 1), float(gz + 1) * cell_size)
-            var p11 := Vector3(float(gx + 1) * cell_size, data.cell_height(gx + 1, gz + 1), float(gz + 1) * cell_size)
+            var p00 := Vector3(float(gx) * cell, _sq_cell(hs, w, x0, z0, gx, gz), float(gz) * cell)
+            var p10 := Vector3(float(gx + 1) * cell, _sq_cell(hs, w, x0, z0, gx + 1, gz), float(gz) * cell)
+            var p01 := Vector3(float(gx) * cell, _sq_cell(hs, w, x0, z0, gx, gz + 1), float(gz + 1) * cell)
+            var p11 := Vector3(float(gx + 1) * cell, _sq_cell(hs, w, x0, z0, gx + 1, gz + 1), float(gz + 1) * cell)
             faces[p] = p00
             faces[p + 1] = p01
             faces[p + 2] = p10
@@ -375,20 +450,72 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             faces[p + 4] = p01
             faces[p + 5] = p11
             p += 6
+
+    return {"cx": req["cx"], "cz": req["cz"], "verts": verts, "norms": norms,
+            "cols": cols, "uvs": uvs, "idx": req["idx"], "faces": faces,
+            "us": Time.get_ticks_usec() - t0}
+
+
+## Main thread only: turn a finished result into mesh + collision, and count it.
+func _apply_chunk_result(res: Dictionary) -> void:
+    var idx: int = res["cz"] * chunks_x + res["cx"]
+    if not _chunk_loaded[idx]:
+        return   # unloaded while in flight: drop the stale result
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = res["verts"]
+    arrays[Mesh.ARRAY_NORMAL] = res["norms"]
+    arrays[Mesh.ARRAY_COLOR] = res["cols"]
+    arrays[Mesh.ARRAY_TEX_UV] = res["uvs"]
+    arrays[Mesh.ARRAY_INDEX] = res["idx"]
+    var am := ArrayMesh.new()
+    am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    (_chunk_meshes[idx] as MeshInstance3D).mesh = am
+
     var shape := ConcavePolygonShape3D.new()
-    shape.set_faces(faces)
+    shape.set_faces(res["faces"])
     # CRITICAL: concave shapes are single-sided by default; accept both sides.
     shape.set_backface_collision_enabled(true)
     var body: StaticBody3D = _chunk_bodies[idx]
     (body.get_child(0) as CollisionShape3D).shape = shape
 
-    var dt := Time.get_ticks_usec() - t0
+    var dt: int = res["us"]
     rebuild_count += 1
     rebuild_time_total_us += dt
     last_rebuild_us = dt
     if dt > rebuild_time_max_us:
         rebuild_time_max_us = dt
     mesh_rebuilt.emit(dt, deform_count)
+
+
+## Main thread: apply up to max_rebuilds_per_frame finished worker results.
+func _drain_responses() -> void:
+    var budget := maxi(1, max_rebuilds_per_frame)
+    while budget > 0:
+        var res: Variant = null
+        _resp_mutex.lock()
+        if not _resp_queue.is_empty():
+            res = _resp_queue.pop_front()
+        _resp_mutex.unlock()
+        if res == null:
+            return
+        _apply_chunk_result(res)
+        budget -= 1
+
+
+## Cell height from a request snapshot (indices clamped inside the snapshot,
+## matching data.cell_height's grid clamping at map edges).
+func _sq_cell(hs: PackedFloat32Array, w: int, x0: int, z0: int, gx: int, gz: int) -> float:
+    var vx := clampi(gx - (x0 - 1), 0, w - 1)
+    var vz := clampi(gz - (z0 - 1), 0, w - 1)
+    return hs[vz * w + vx]
+
+
+## Averaged vertex height from a snapshot (matches data.vertex_height).
+func _sq_vertex(hs: PackedFloat32Array, w: int, x0: int, z0: int, gx: int, gz: int) -> float:
+    var h := (_sq_cell(hs, w, x0, z0, gx - 1, gz - 1) + _sq_cell(hs, w, x0, z0, gx, gz - 1)
+            + _sq_cell(hs, w, x0, z0, gx - 1, gz) + _sq_cell(hs, w, x0, z0, gx, gz))
+    return h * 0.25
 
 
 func _build_skirt() -> void:
@@ -457,6 +584,12 @@ func _build_skirt() -> void:
 ## fine grain — the reference-art look. Multiplied into the near-neutral
 ## chunk albedo, so set_wetness still darkens everything toward mud.
 func _terrain_tint(x: float, z: float, h: float) -> Color:
+    return _terrain_tint_core(x, z, h, data.trample_at_world(x, z))
+
+
+## Pure tint computation — the worker thread calls this with the trample
+## value from its snapshot copy, so it never reads live data off-thread.
+func _terrain_tint_core(x: float, z: float, h: float, tr: float) -> Color:
     var n1 := sin(x * 0.55 + sin(z * 0.31) * 2.0)
     var n2 := sin(z * 0.71 + sin(x * 0.23) * 1.7)
     var n3 := sin(x * 1.9 + 0.7) * sin(z * 2.3 + 1.3)     # mid-scale mottling
@@ -468,7 +601,6 @@ func _terrain_tint(x: float, z: float, h: float) -> Color:
     var dry_amt := clampf((h - 1.4) / 2.8, 0.0, 1.0) * 0.75
     var c := g.lerp(earth, dry_amt)
     # trampled ground: grass worn to bare trodden earth under wheels/feet
-    var tr := data.trample_at_world(x, z)
     if tr > 0.0:
         c = c.lerp(TRAMPLE_COLOR, clampf(tr * 1.15, 0.0, 0.9))
     var grain := sin(x * 6.7 + z * 3.1) * 0.03 + n3 * 0.02   # fine grain
