@@ -79,9 +79,11 @@ func _continue() -> void:
 
 
 func _load_dialog() -> void:
-    var d := EditorFileDialog.new()
-    d.file_mode = EditorFileDialog.FILE_MODE_OPEN_FILE
-    d.access = EditorFileDialog.ACCESS_FILESYSTEM
+    # FileDialog, not EditorFileDialog: the editor class does not exist in
+    # an exported build and took the whole menu script down with it
+    var d := FileDialog.new()
+    d.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+    d.access = FileDialog.ACCESS_FILESYSTEM
     add_child(d)
     d.file_selected.connect(func(path: String) -> void:
         if menu_state != null:
