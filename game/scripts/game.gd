@@ -13,6 +13,8 @@ extends Node3D
 
 var terrain: VoxelTerrain
 var trees: Array[FellingTree] = []
+## Phase 2.1 — forest as data: scatter spots, stable tree IDs, regions.
+var forest: TimberForest
 var player: Player
 var camera: Camera3D
 var tractor: Tractor

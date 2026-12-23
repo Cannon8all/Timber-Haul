@@ -98,6 +98,7 @@ func spawn_trees() -> void:
         var pos := Vector3(TREE_SPOTS[i % TREE_SPOTS.size()].x, 0, TREE_SPOTS[i % TREE_SPOTS.size()].y)
         pos.y = game.terrain.height_at(pos.x, pos.z)
         t.build(pos)
+        t.tree_id = TimberForest.id_for_position(Vector2(pos.x, pos.z))
         game.trees.append(t)
 
 
@@ -210,8 +211,6 @@ func build_shack() -> void:
 ## grid-jittered (O(n), no pairwise spacing check) with a noise-driven density
 ## so there are natural clearings and thickets. The home landmarks stay clear.
 func spawn_forest() -> void:
-    var rng := RandomNumberGenerator.new()
-    rng.seed = 20261221        # deterministic — headless tests stay reproducible
     var keeps := [
         {"p": Vector2(16, 29), "r": 11.5},  # player spawn + path north (sunlit yard)
         {"p": Vector2(16, 32), "r": 5.0},   # shack
@@ -221,30 +220,11 @@ func spawn_forest() -> void:
     ]
     for s in TREE_SPOTS:
         keeps.append({"p": s, "r": 4.5})    # the interactive stand
-    var span := game.terrain.world_size()
-    var density := FastNoiseLite.new()
-    density.seed = 99
-    density.fractal_type = FastNoiseLite.FRACTAL_FBM
-    density.fractal_octaves = 2
-    density.frequency = 0.02          # patchy clearings / thickets across the map
-    var cell := 2.6                   # metres between candidate slots
-    var spots: Array[Vector2] = []
-    for gz in int(span / cell):
-        for gx in int(span / cell):
-            var px := float(gx) * cell + rng.randf_range(0.15, 0.85) * cell
-            var pz := float(gz) * cell + rng.randf_range(0.15, 0.85) * cell
-            if px < 1.5 or pz < 1.5 or px > span - 1.5 or pz > span - 1.5:
-                continue
-            var blocked := false
-            for k in keeps:
-                if Vector2(px, pz).distance_to(k["p"]) < float(k["r"]):
-                    blocked = true
-                    break
-            if blocked:
-                continue
-            if density.get_noise_2d(px, pz) < -0.22:
-                continue              # natural clearing
-            spots.append(Vector2(px, pz))
+    # Phase 2.1: scatter spots, stable IDs and regions live in TimberForest
+    var forest := TimberForest.new()
+    forest.generate(game.terrain.world_size(), keeps)
+    game.forest = forest
+    var spots := forest.spots
     # tall slim pines with a two-tier cone canopy (reference-art silhouette)
     var trunk_mesh := CylinderMesh.new()
     trunk_mesh.top_radius = 0.13

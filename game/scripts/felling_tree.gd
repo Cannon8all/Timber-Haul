@@ -20,6 +20,7 @@ var joints: Array[Generic6DOFJoint3D] = []
 var anchor: StaticBody3D
 var cut: bool = false
 var fell: bool = false
+var tree_id: int = 0                  ## Phase 2.1: stable identity (saves, 2.8)
 var cut_elapsed_s: float = -1.0             ## seconds from cut to felled
 var _cut_time_s: float = 0.0
 var _origin: Vector3
